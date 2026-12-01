@@ -118,9 +118,20 @@ export function App() {
   }, [refresh]);
   useEffect(() => {
     if (service?.state !== "running") return;
-    void pollSession();
-    const timer = setInterval(() => void pollSession(), POLL_MS);
-    return () => clearInterval(timer);
+    // No polling while minimised: a background app should not wake every 2 s.
+    const tick = () => {
+      if (!document.hidden) void pollSession();
+    };
+    const onShow = () => {
+      if (!document.hidden) void pollSession();
+    };
+    tick();
+    const timer = setInterval(tick, POLL_MS);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+    };
   }, [service?.state, pollSession]);
   const answerAsk = (n: Notice, answer: "game" | "not_game" | "never") => {
     setAsks((a) => a.filter((x) => x.id !== n.id));
