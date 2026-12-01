@@ -37,6 +37,8 @@ pub const PROC_SESSION: &str = "VerityProc";
 const PROC_GUID: u128 = 0x7e5a_0001_6c3d_4b1e_9a40_56e1_0f2b_7c91;
 const SETTING_ENABLED: &str = "session_mode.enabled";
 /// A candidate must stay in front with 3D load this many seconds before Verity asks.
+/// How often the library is rescanned while no game runs.
+const RESCAN_EVERY: Duration = Duration::from_secs(10 * 60);
 const ASK_AFTER_S: u32 = 10;
 const ASK_GPU_PCT: f32 = 20.0;
 const MAX_NOTICES: usize = 50;
@@ -244,18 +246,13 @@ impl Runner {
     async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Msg>) {
         let proc_trace = self.start_process_watch();
         self.refresh_library();
-        let store = self.store.clone();
-        let tx = self.tx.clone();
-        // The library scan reads launcher files; keep it off the runner.
-        tokio::task::spawn_blocking(move || {
-            if let Err(e) = scan_library(&store) {
-                tracing::warn!("library scan failed: {e}");
-            }
-            let _ = tx.send(Msg::LibraryChanged);
-        });
+        self.spawn_scan();
 
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut rescan =
+            tokio::time::interval_at(tokio::time::Instant::now() + RESCAN_EVERY, RESCAN_EVERY);
+        rescan.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 msg = rx.recv() => {
@@ -267,10 +264,29 @@ impl Runner {
                     }
                 }
                 _ = tick.tick() => self.on_tick().await,
+                // Installs and uninstalls show up without a manual scan; never during a game.
+                _ = rescan.tick() => {
+                    if matches!(self.machine.status(), verity_session::machine::Status::Idle { .. }) {
+                        self.spawn_scan();
+                    }
+                }
             }
             self.publish();
         }
         drop(proc_trace);
+    }
+
+    /// Scans the library off the runner (it reads launcher files and folders),
+    /// then reloads it.
+    fn spawn_scan(&self) {
+        let store = self.store.clone();
+        let tx = self.tx.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(e) = scan_library(&store) {
+                tracing::warn!("library scan failed: {e}");
+            }
+            let _ = tx.send(Msg::LibraryChanged);
+        });
     }
 
     fn start_process_watch(&mut self) -> Option<Trace> {
