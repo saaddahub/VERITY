@@ -19,12 +19,14 @@ pub enum Source {
     Riot,
     Rockstar,
     Amazon,
+    /// Found on this PC by its game files, with no launcher (repacks, standalone installs).
+    Pc,
     Manual,
 }
 
 impl Source {
     /// Every source the library scan finds by itself (all but manual adds).
-    pub const SCANNED: [Source; 10] = [
+    pub const SCANNED: [Source; 11] = [
         Source::Steam,
         Source::Epic,
         Source::Gog,
@@ -35,6 +37,7 @@ impl Source {
         Source::Riot,
         Source::Rockstar,
         Source::Amazon,
+        Source::Pc,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Source {
             Source::Riot => "riot",
             Source::Rockstar => "rockstar",
             Source::Amazon => "amazon",
+            Source::Pc => "pc",
             Source::Manual => "manual",
         }
     }
@@ -145,6 +149,7 @@ pub fn scan(fs: &dyn LibraryFs, roots: &Roots) -> Vec<LibraryGame> {
         out.extend(scan_xbox(fs, &v.join("XboxGames")));
     }
     out.extend(scan_installed(fs, &roots.installed));
+    out.extend(scan_pc(fs, roots));
     // The same exe found twice (say a Steam copy registered by hand) keeps the first.
     let mut seen = std::collections::HashSet::new();
     out.retain(|g| seen.insert(g.exe_path.to_string_lossy().to_lowercase()));
@@ -343,6 +348,95 @@ fn scan_installed(fs: &dyn LibraryFs, apps: &[InstalledApp]) -> Vec<LibraryGame>
                 exe_path: exe,
                 source,
                 launcher_id,
+            })
+        })
+        .collect()
+}
+
+/// Files only games ship: engine runtimes and game-service SDKs. A folder
+/// with one of these (or Unreal's `Engine\Binaries`) holds a game.
+const GAME_MARKERS: [&str; 10] = [
+    "unityplayer.dll",           // Unity
+    "gameassembly.dll",          // Unity IL2CPP
+    "steam_api64.dll",           // Steamworks, also kept by repacks
+    "steam_api.dll",             // Steamworks, 32-bit
+    "eossdk-win64-shipping.dll", // Epic Online Services
+    "galaxy64.dll",              // GOG Galaxy SDK
+    "galaxy.dll",                // GOG Galaxy SDK, 32-bit
+    "bink2w64.dll",              // Bink video
+    "binkw64.dll",               // Bink video
+    "binkw32.dll",               // Bink video, 32-bit
+];
+
+/// Top-level folders of a drive that never hold a game folder themselves.
+const NOT_GAME_ROOTS: [&str; 10] = [
+    "windows",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "users",
+    "$recycle.bin",
+    "system volume information",
+    "recovery",
+    "perflogs",
+    "$windows.~ws",
+];
+
+fn is_game_dir(fs: &dyn LibraryFs, dir: &Path) -> bool {
+    fs.files(dir, "dll")
+        .iter()
+        .any(|p| GAME_MARKERS.contains(&file_lower(p).as_str()))
+        || fs.subdirs(dir).iter().any(|d| {
+            file_lower(d) == "engine" && fs.subdirs(d).iter().any(|b| file_lower(b) == "binaries")
+        })
+}
+
+/// Games with no launcher: repacks and standalone installs. Candidates are
+/// installed-apps entries no launcher rule claimed, then the folders under
+/// each drive's `Games`, its top level and its Program Files folders. A
+/// candidate counts only when its folder holds game files ([`GAME_MARKERS`]).
+fn scan_pc(fs: &dyn LibraryFs, roots: &Roots) -> Vec<LibraryGame> {
+    let mut candidates: Vec<(String, PathBuf)> = roots
+        .installed
+        .iter()
+        .filter(|a| launcher_of(a).is_none())
+        .filter_map(|a| {
+            let loc = a.location.trim().trim_matches('"').replace('/', "\\");
+            (!loc.is_empty()).then(|| (a.name.trim().to_string(), PathBuf::from(loc)))
+        })
+        .collect();
+    for v in &roots.volumes {
+        let mut dirs = fs.subdirs(&v.join("Games"));
+        dirs.extend(
+            fs.subdirs(v)
+                .into_iter()
+                .filter(|d| !NOT_GAME_ROOTS.contains(&file_lower(d).as_str())),
+        );
+        dirs.extend(fs.subdirs(&v.join("Program Files")));
+        dirs.extend(fs.subdirs(&v.join("Program Files (x86)")));
+        for d in dirs {
+            let name = d
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            candidates.push((name, d));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    candidates
+        .into_iter()
+        .filter(|(name, root)| {
+            !name.is_empty()
+                && seen.insert(root.to_string_lossy().trim_end_matches('\\').to_lowercase())
+        })
+        .filter(|(_, root)| is_game_dir(fs, root))
+        .filter_map(|(name, root)| {
+            let exe = prefer_shipping(&root, &fs.exes(&root, EXE_DEPTH), None)?;
+            (!never_a_game(&file_lower(&exe))).then_some(LibraryGame {
+                name,
+                exe_path: exe,
+                source: Source::Pc,
+                launcher_id: None,
             })
         })
         .collect()
@@ -645,6 +739,11 @@ mod tests {
         p.to_string_lossy().to_lowercase()
     }
 
+    /// `dir` with exactly one trailing backslash, so a drive root works too.
+    fn prefix(dir: &Path) -> String {
+        key(dir).trim_end_matches('\\').to_owned() + "\\"
+    }
+
     impl FakeFs {
         fn file(mut self, p: &str, text: &str) -> Self {
             self.files.insert(p.to_lowercase(), text.into());
@@ -661,7 +760,7 @@ mod tests {
             self.files.get(&key(path)).cloned()
         }
         fn files(&self, dir: &Path, ext: &str) -> Vec<PathBuf> {
-            let d = key(dir) + "\\";
+            let d = prefix(dir);
             self.files
                 .keys()
                 .filter(|k| k.starts_with(&d) && !k[d.len()..].contains('\\') && k.ends_with(ext))
@@ -669,7 +768,7 @@ mod tests {
                 .collect()
         }
         fn exes(&self, dir: &Path, _depth: usize) -> Vec<(PathBuf, u64)> {
-            let d = key(dir) + "\\";
+            let d = prefix(dir);
             self.exes
                 .iter()
                 .filter(|(p, _)| p.to_lowercase().starts_with(&d))
@@ -677,7 +776,7 @@ mod tests {
                 .collect()
         }
         fn subdirs(&self, dir: &Path) -> Vec<PathBuf> {
-            let d = key(dir) + "\\";
+            let d = prefix(dir);
             let mut out: Vec<PathBuf> = self
                 .exes
                 .iter()
@@ -1006,6 +1105,80 @@ mod tests {
             .find(|g| g.name == "VALORANT")
             .unwrap();
         assert!(!valorant.exe_path.to_string_lossy().contains('/'));
+    }
+
+    #[test]
+    fn games_without_a_launcher_are_found_by_their_game_files() {
+        let unins = |dir: &str| format!(r#""{dir}\unins000.exe""#);
+        let installed = vec![
+            // A repack as it registers: no publisher, Inno Setup uninstaller.
+            app(
+                "007 First Light_is1",
+                "007 First Light",
+                "",
+                r"C:\Games\007 First Light",
+                &unins(r"C:\Games\007 First Light"),
+            ),
+            // Left behind after its folder was deleted.
+            app(
+                "Left 4 Dead 2_is1",
+                "Left 4 Dead 2",
+                "",
+                r"C:\Games\Left 4 Dead 2",
+                &unins(r"C:\Games\Left 4 Dead 2"),
+            ),
+            // An ordinary app installed the same way.
+            app(
+                "Core Temp_is1",
+                "Core Temp 1.20.1",
+                "ALCPU",
+                r"C:\Program Files\Core Temp",
+                &unins(r"C:\Program Files\Core Temp"),
+            ),
+        ];
+        let fs = FakeFs::default()
+            .file(r"C:\Games\007 First Light\UnityPlayer.dll", "")
+            .exe(r"C:\Games\007 First Light\007.exe", 900)
+            .exe(r"C:\Games\007 First Light\UnityCrashHandler64.exe", 2_000)
+            // Unreal, folder only, no registry entry.
+            .exe(r"C:\Games\TEKKEN 8\TEKKEN 8.exe", 100)
+            .exe(
+                r"C:\Games\TEKKEN 8\Polaris\Binaries\Win64\Polaris-Win64-Shipping.exe",
+                9_000,
+            )
+            .exe(
+                r"C:\Games\TEKKEN 8\Engine\Binaries\Win64\CrashReportClient.exe",
+                500,
+            )
+            // Top level of a second drive.
+            .file(r"D:\Grand Theft Auto V Enhanced\bink2w64.dll", "")
+            .exe(r"D:\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe", 9_000)
+            // Apps without game files.
+            .exe(r"C:\Program Files\Core Temp\Core Temp.exe", 900)
+            .file(r"C:\Program Files\Geeks3D\gxl_x64.dll", "")
+            .exe(r"C:\Program Files\Geeks3D\FurMark.exe", 900)
+            // The Steam client ships a Steamworks dll but is never a game.
+            .file(r"C:\Program Files (x86)\Steam\steam_api.dll", "")
+            .exe(r"C:\Program Files (x86)\Steam\steam.exe", 9_000);
+        let roots = Roots {
+            installed,
+            volumes: vec![r"C:\".into(), r"D:\".into()],
+            ..Default::default()
+        };
+        let mut got: Vec<(String, String, Source)> = scan(&fs, &roots)
+            .into_iter()
+            .map(|g| (g.name, file_lower(&g.exe_path), g.source))
+            .collect();
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        let want = |n: &str, e: &str| (n.to_string(), e.to_string(), Source::Pc);
+        assert_eq!(
+            got,
+            vec![
+                want("007 First Light", "007.exe"),
+                want("Grand Theft Auto V Enhanced", "gta5_enhanced.exe"),
+                want("TEKKEN 8", "polaris-win64-shipping.exe"),
+            ]
+        );
     }
 
     #[test]
