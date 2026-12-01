@@ -122,6 +122,15 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
   `Ride-Win64-Shipping.exe`, BOMBANANA! Demo; the Steamworks redistributables
   app and an incomplete demo are skipped), Epic, GOG, Xbox (unit-tested only),
   manual add. Probe: `cargo run -p verity-probes --bin games` (50 ms).
+- Library scan, added 2026-12-01: Riot, Ubisoft Connect, EA app, Battle.net,
+  Rockstar, Amazon Games from Windows' installed-apps list (machine and every
+  user hive). Verified: VALORANT found as `VALORANT-Win64-Shipping.exe`, scan
+  28 ms; the stale League of Legends entry (folder gone) is skipped. The
+  other five launchers are unit-tested only (not installed here).
+- No handle to any game: process lists read start times from a handle-free
+  snapshot (unit test checks it against `GetProcessTimes`); `actions.apply`
+  refuses games and anti-cheat (unit-tested). The elevated `actions_e2e`
+  suite has not been rerun since (needs admin).
 - Game detection from Microsoft-Windows-Kernel-Process (full path, creation
   time); Idle → Arming → Active → Idle, tested with framegen as a game
 - A process that exits within 10 s never becomes a session (tested, 7 s run)

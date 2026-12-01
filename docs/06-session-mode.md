@@ -16,6 +16,7 @@ Run at service start and on demand (`games.scan`). Items marked **(verify)** nee
 | Epic | `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item` (JSON: display name, install location, launch executable) |
 | GOG | `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*` **(verify)** |
 | Xbox / Store | Best effort: `XboxGames` folders on each volume **(verify)**. Otherwise rely on the heuristic. |
+| Riot, Ubisoft Connect, EA app, Battle.net, Rockstar, Amazon Games | Windows' installed-apps list (the documented `...\CurrentVersion\Uninstall` keys): HKLM in both registry views, plus each signed-in user's hive under `HKEY_USERS` (the service is SYSTEM, so HKCU is not the user's). Matched per launcher: Riot by key `Riot Game <product>` (verified on the dev laptop, VALORANT), Ubisoft by key `Uplay Install <id>`, Amazon by `Amazon Game Remover` in the uninstall command, Battle.net, Rockstar and EA by publisher, skipping each launcher's own entry; all but Riot **(verify)**. The folder is `InstallLocation`; the exe is the `DisplayIcon` exe when it lies inside it, else the same pick as Steam (an Unreal `*-Shipping.exe` first). Entries pointing at Steam or Epic are skipped (found above, with their ids). |
 | Manual | User adds an exe |
 
 Maintain a name list of launchers and helpers that are never games (Steam client, Epic launcher, web helpers, crash reporters, anti-cheat services).

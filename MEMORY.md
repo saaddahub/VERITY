@@ -63,6 +63,13 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   folder" run in the app (path never reaches the service), "Scans during
   play" note from Frame Story. The laptop runs **Bitdefender, so Defender is
   off** and real scans cannot be tested here; scans are unit-tested only.
+- **Performance programme, Phase 1 done** (2026-12-01; owner approved a
+  three-phase plan: 1 every launcher, 2 finish approved catalog actions,
+  3 new deep levers needing approval). Library now also finds Riot, Ubisoft,
+  EA, Battle.net, Rockstar, Amazon via Windows' installed-apps list (VALORANT
+  verified; others unit-tested). Safety fix: process lists open no process,
+  and `actions.apply` refuses games and anti-cheat, so Verity holds no handle
+  to any game. See `docs/notes/decisions.md`.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
@@ -71,9 +78,16 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 0. **Owner, elevated:** reinstall the service so the new Security methods
    run (`tools\m3-admin.ps1` reinstalls it from this build), open the Security screen
    and press "Open Windows Security". M12's manual check is also still open
-   (free space with the suggestions, restore one file).
-   Next milestone: **M10 Process Rules** (`docs/12-process-rules.md`), now that
-   M3 is done; then M11 Network Control. Safety amendments are approved.
+   (free space with the suggestions, restore one file). The same reinstall
+   brings the Phase 1 library and the handle-free process list; rerun
+   `tools\m3-admin.ps1` to confirm `actions_e2e` still passes.
+   Next: **Phase 2 of the performance programme**: the approved catalog
+   actions not built yet (`power.session_scheme`, `sched.game_priority`
+   with anti-cheat detection, `sched.game_priority_ifeo`,
+   `services.session_pause`, `memory.standby_purge`, `dx.global_settings`),
+   then **M10 Process Rules** and **M11 Network Control**. Phase 3 (GPU driver
+   profiles via NVAPI/ADLX, hardware advisor, the Lab) needs owner sign-off
+   per new action before it enters the spec.
 1. **M2 Doctor is still the co-developer's** (not on GitHub). M3 is done
    here: if they push their own M3, reconcile with `crates/verity-actions`
    rather than keeping two. Then add Frame Story rules D030–D034 to M2.
@@ -106,7 +120,12 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 
 ## Last session (2026-12-01)
 
-Finished M13's features: "Scan a file or folder" (app-side, Tauri dialog
+Performance programme Phase 1: six more launchers from Windows'
+installed-apps list (VALORANT verified), and a safety fix so no process list
+or client request ever opens a game or anti-cheat process. Owner wants an
+enterprise, professional register in all output.
+
+Earlier the same day: finished M13's features: "Scan a file or folder" (app-side, Tauri dialog
 plugin, Tauri 2.13) and the game-time note. Earlier the same day: built M13's first cut: `verity-sys::wsc` (Security Center via
 `IWSCProductList`), `security.status`, `scan.start`, `scan.status`,
 `signatures.update` in the service, and the Security screen. Found that the

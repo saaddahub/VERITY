@@ -2,6 +2,49 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-01 — Performance programme Phase 1: every launcher, no handles to games
+
+Owner direction (2026-12-01): find every installed game, and optimize deeply
+without anti-cheat risk. Phase 1 of the approved three-phase programme.
+
+**Six more launchers, from one documented source.** Riot, Ubisoft Connect, EA
+app, Battle.net, Rockstar and Amazon Games are found through Windows'
+installed-apps list (uninstall registry keys) instead of each launcher's
+private files. Those formats (Battle.net's protobuf `product.db`, EA's
+encrypted install list, Amazon's SQLite) are undocumented and only one
+launcher is on the dev laptop. Only Riot's rule is verified here (VALORANT,
+found in 28 ms on a 345-entry list). The others stay **(verify)** until a
+machine with that launcher runs `cargo run -p verity-probes --bin games`.
+User entries are read from each loaded user hive under `HKEY_USERS`, because
+the service is SYSTEM and Riot writes to the user's own hive.
+
+**Process lists open no process.** `WinActionSys::processes` used to open
+every process, the game and anti-cheat included, with
+`PROCESS_QUERY_LIMITED_INFORMATION` to read its start time. That went beyond
+`09-safety.md` §2 and is what Vanguard-class anti-cheat watches for. Start
+times now come from one `NtQuerySystemInformation(SystemProcessInformation)`
+snapshot (`verity-sys::undocumented::process_start_times`). The start time
+sits in the documented struct's `Reserved1` bytes (x64 offset 32), so the
+code checks it against its own `GetProcessTimes` value before trusting it.
+On a mismatch every start time is unknown, which leaves every process
+untouched. Verified on build 26200.
+
+**Client requests cannot target games or anti-cheat.** `actions.apply` used to
+trust the process name in the request, so an elevated client could aim an
+efficiency or CPU-set change at a game. The name now always comes from
+Windows, anti-cheat and library games are refused, and single-app changes
+wait while a session runs.
+
+**No separate anti-cheat flag yet.** With the two fixes above, Verity opens no
+handle to any game, so every game already gets strict passive treatment.
+Per-game anti-cheat detection is needed only when actions that touch the game
+land (M8: `sched.game_priority`, CPU set rules). Riot's
+`product_settings.yaml` (`dependencies.vanguard: true`) is one source for it.
+
+**The "is this a game?" fallback already existed** (foreground, 3D load for
+10 s), so pirated, standalone and unknown games were already covered; it was
+left as is.
+
 ## 2026-12-01 — M13: custom scans run in the app; game-time note points to maintenance settings
 
 **"Scan a file or folder" runs in the app, under the user's account**, through
