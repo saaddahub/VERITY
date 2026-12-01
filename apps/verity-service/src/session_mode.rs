@@ -20,7 +20,7 @@ use verity_core::telemetry::{
     CaptureGap, ProcessApi, ProcessEntry, SysEvent, STANDARD_OVERHEAD_BUDGET_PCT,
 };
 use verity_core::SystemInfoApi;
-use verity_session::library::never_a_game;
+use verity_session::library::{never_a_game, Source};
 use verity_session::machine::{Command, EndReason, GameRef, Input, Machine, ProcId};
 use verity_session::profile::{self, Profile};
 use verity_store::{NewGame, NewSession, Store};
@@ -892,8 +892,9 @@ fn scan_library(store: &Mutex<Store>) -> Result<(), String> {
             launcher_id: l.as_deref(),
         })
         .collect();
+    let sources = Source::SCANNED.map(Source::as_str);
     let r = lock(store)
-        .sync_games(&["steam", "epic", "gog", "xbox"], &new, &uninstalled)
+        .sync_games(&sources, &new, &uninstalled)
         .map_err(|e| e.to_string())?;
     tracing::info!(?r, "library scanned");
     Ok(())
