@@ -621,9 +621,27 @@ impl Service {
                 "changing this for the whole PC needs Verity run as administrator",
             ));
         }
+        let params = if p.params.get("pid").is_some() {
+            if session_running(&self.session) {
+                return Err(invalid(
+                    "Changes to single apps wait until the game session ends",
+                ));
+            }
+            let games: Vec<String> = self
+                .store()?
+                .games()
+                .map_err(store_error)?
+                .iter()
+                .filter_map(|g| Path::new(&g.exe_path).file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .collect();
+            catalog::verify_client_target(&WinActionSys, p.params, &games).map_err(action_error)?
+        } else {
+            p.params
+        };
         let txn = format!("manual-{}", verity_store::utc_now());
         let id = self
-            .engine(|eng| eng.apply(a, p.params, &txn, ""))
+            .engine(|eng| eng.apply(a, params, &txn, ""))
             .map_err(action_error)?;
         tracing::info!(id, action = %p.id, "action applied on request");
         Ok(json!({ "id": id }))

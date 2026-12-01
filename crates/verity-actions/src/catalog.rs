@@ -174,6 +174,34 @@ fn prepare_proc(sys: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
     Ok(json!(p))
 }
 
+/// Checks a process-targeted request from a client, at the trust boundary.
+/// The identity and name always come from Windows, never from the request,
+/// and anti-cheat software and games (`game_exes`, file names) are refused:
+/// Verity never changes either (docs/09-safety.md, "Hands off the game").
+/// A request without a pid is not process-targeted and passes unchanged.
+pub fn verify_client_target(
+    sys: &dyn ActionSys,
+    v: Value,
+    game_exes: &[String],
+) -> Result<Value, ActionError> {
+    if v.get("pid").is_none() {
+        return Ok(v);
+    }
+    let mut p: ProcParams = params(&v)?;
+    p.name.clear();
+    let p: ProcParams = params(&prepare_proc(sys, json!(p))?)?;
+    if crate::exclude::ANTI_CHEAT
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(&p.name))
+    {
+        return Err(na("Verity never changes anti-cheat software"));
+    }
+    if game_exes.iter().any(|g| g.eq_ignore_ascii_case(&p.name)) {
+        return Err(na("Verity never changes a game's process"));
+    }
+    Ok(json!(p))
+}
+
 /* ---------------- sched.background_ecoqos ---------------- */
 
 pub struct EcoQos;
@@ -730,6 +758,28 @@ mod tests {
     use crate::fake::{FakeSys, MemJournal};
     use crate::{Engine, RevertOutcome};
     use verity_core::actions::{DisplayMode, JournalStore, StartupItem};
+
+    #[test]
+    fn client_targets_get_their_name_from_windows_and_spare_games() {
+        let sys = FakeSys::default();
+        let key = |pid| ProcKey { pid, created: 7 };
+        sys.add_proc(key(10), 1, "vgc.exe");
+        sys.add_proc(key(11), 1, "VALORANT-Win64-Shipping.exe");
+        sys.add_proc(key(12), 1, "notepad.exe");
+        let games = vec!["valorant-win64-shipping.exe".to_string()];
+        // A lying name does not get anti-cheat past the check.
+        let lie = json!({"pid": 10, "created": 7, "name": "notepad.exe"});
+        assert!(verify_client_target(&sys, lie, &games).is_err());
+        assert!(verify_client_target(&sys, json!({"pid": 11}), &games).is_err());
+        let ok = verify_client_target(&sys, json!({"pid": 12, "name": "x"}), &games).unwrap();
+        assert_eq!(ok["name"], "notepad.exe");
+        assert_eq!(ok["created"], 7);
+        // Not process-targeted: unchanged.
+        assert_eq!(
+            verify_client_target(&sys, json!({"x": 1}), &games).unwrap(),
+            json!({"x": 1})
+        );
+    }
 
     /// Apply, verify, revert, compare, then the same with drift.
     fn round_trip(
