@@ -10,14 +10,19 @@ use windows::Win32::Storage::FileSystem::{
     GetDriveTypeW, GetLogicalDriveStringsW, QueryDosDeviceW,
 };
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
+    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_READ,
 };
 
-use crate::system::reg_string;
+use crate::system::{reg_string, reg_string_in};
 use crate::{check, from_wide, wide};
 
 const STEAM_KEY: &str = r"SOFTWARE\WOW6432Node\Valve\Steam";
 const GOG_KEY: &str = r"SOFTWARE\WOW6432Node\GOG.com\Games";
+/// Windows' installed-apps list (documented): 64-bit view, then the 32-bit one.
+const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+const UNINSTALL_WOW: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+/// `ERROR_FILE_NOT_FOUND`: the key does not exist.
+const NOT_FOUND: u32 = 2;
 /// `DRIVE_FIXED` from WinBase.h.
 const DRIVE_FIXED: u32 = 3;
 
@@ -36,9 +41,9 @@ pub struct GogGame {
 
 /// GOG Galaxy's per-game keys. Missing key means no GOG games.
 pub fn gog_games() -> Result<Vec<GogGame>, OsError> {
-    let ids = match subkeys(GOG_KEY) {
+    let ids = match subkeys(HKEY_LOCAL_MACHINE, GOG_KEY) {
         Ok(ids) => ids,
-        Err(e) if e.code == 2 => return Ok(Vec::new()), // ERROR_FILE_NOT_FOUND
+        Err(e) if e.code == NOT_FOUND => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
     Ok(ids
@@ -58,19 +63,66 @@ pub fn gog_games() -> Result<Vec<GogGame>, OsError> {
         .collect())
 }
 
-fn subkeys(path: &str) -> Result<Vec<String>, OsError> {
+/// One entry of Windows' installed-apps list (an uninstall registry key).
+pub struct UninstallEntry {
+    /// The key's own name, e.g. `Riot Game valorant.live`.
+    pub key: String,
+    pub name: String,
+    pub publisher: String,
+    pub install_location: String,
+    pub display_icon: String,
+    pub uninstall_string: String,
+}
+
+/// Installed-apps entries of the machine and of every signed-in user. The
+/// service is SYSTEM, so users' entries come from their loaded hives under
+/// HKEY_USERS. A hive or key that cannot be read is skipped.
+pub fn uninstall_entries() -> Vec<UninstallEntry> {
+    let mut places = vec![
+        (HKEY_LOCAL_MACHINE, UNINSTALL.to_string()),
+        (HKEY_LOCAL_MACHINE, UNINSTALL_WOW.to_string()),
+    ];
+    match subkeys(HKEY_USERS, "") {
+        Ok(users) => places.extend(
+            users
+                .into_iter()
+                // Real accounts only; `_Classes` hives hold file associations.
+                .filter(|sid| sid.starts_with("S-1-5-21-") && !sid.ends_with("_Classes"))
+                .map(|sid| (HKEY_USERS, format!(r"{sid}\{UNINSTALL}"))),
+        ),
+        Err(e) => tracing::warn!("user hives unreadable: {e}"),
+    }
+    let mut out = Vec::new();
+    for (root, path) in places {
+        let keys = match subkeys(root, &path) {
+            Ok(k) => k,
+            Err(e) if e.code == NOT_FOUND => continue,
+            Err(e) => {
+                tracing::warn!("installed apps unreadable at {path}: {e}");
+                continue;
+            }
+        };
+        for key in keys {
+            let sub = format!(r"{path}\{key}");
+            let get = |v: &str| reg_string_in(root, &sub, v).unwrap_or_default();
+            out.push(UninstallEntry {
+                name: get("DisplayName"),
+                publisher: get("Publisher"),
+                install_location: get("InstallLocation"),
+                display_icon: get("DisplayIcon"),
+                uninstall_string: get("UninstallString"),
+                key,
+            });
+        }
+    }
+    out
+}
+
+fn subkeys(root: HKEY, path: &str) -> Result<Vec<String>, OsError> {
     let p = wide(path);
     let mut key = HKEY::default();
     // SAFETY: `p` is NUL-terminated; `key` receives the opened handle, closed below.
-    let e = unsafe {
-        RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
-            PCWSTR(p.as_ptr()),
-            None,
-            KEY_READ,
-            &mut key,
-        )
-    };
+    let e = unsafe { RegOpenKeyExW(root, PCWSTR(p.as_ptr()), None, KEY_READ, &mut key) };
     check("RegOpenKeyExW", e)?;
     let mut out = Vec::new();
     let mut result = Ok(());
@@ -147,4 +199,15 @@ pub fn dos_devices() -> Vec<(String, String)> {
             (len > 0).then(|| (from_wide(&target), drive))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_machine_and_user_installed_apps() {
+        let all = uninstall_entries();
+        assert!(all.iter().any(|e| !e.name.is_empty()));
+    }
 }

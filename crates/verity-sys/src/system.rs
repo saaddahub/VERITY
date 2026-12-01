@@ -17,7 +17,7 @@ use windows::Win32::System::Power::{
     GetSystemPowerStatus, PowerGetActiveScheme, PowerReadFriendlyName, SYSTEM_POWER_STATUS,
 };
 use windows::Win32::System::Registry::{
-    RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegGetValueW, HKEY, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::System::SystemInformation::{
     GetLogicalProcessorInformationEx, RelationProcessorCore,
@@ -66,6 +66,11 @@ fn reg_dword(subkey: &str, value: &str) -> Result<u32, OsError> {
 }
 
 pub(crate) fn reg_string(subkey: &str, value: &str) -> Result<String, OsError> {
+    reg_string_in(HKEY_LOCAL_MACHINE, subkey, value)
+}
+
+/// A string value under `root\subkey`.
+pub(crate) fn reg_string_in(root: HKEY, subkey: &str, value: &str) -> Result<String, OsError> {
     let (k, v) = (wide(subkey), wide(value));
     let mut buf = vec![0u16; 128];
     loop {
@@ -73,7 +78,7 @@ pub(crate) fn reg_string(subkey: &str, value: &str) -> Result<String, OsError> {
         // SAFETY: strings are NUL-terminated; `size` is the byte length of `buf`.
         let e = unsafe {
             RegGetValueW(
-                HKEY_LOCAL_MACHINE,
+                root,
                 PCWSTR(k.as_ptr()),
                 PCWSTR(v.as_ptr()),
                 RRF_RT_REG_SZ,
