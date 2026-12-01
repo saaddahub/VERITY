@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
-import { CheckList, GameArt, gameFor, when } from "../ui.tsx";
+import { CheckList, FrameThumb, GameArt, gameFor, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Trace } from "./Trace.tsx";
 import { api, type HitchGroup, type SessionRow, type SystemInfo, type Trace as TraceData } from "../api.ts";
@@ -71,7 +71,7 @@ export function SessionTile({ s, data, open, current }: { s: SessionRow; data: D
   return (
     <button className="tile" onClick={open} aria-current={current ? "true" : undefined} aria-label={`${name}, ${when(s.started_utc)}`}>
       <div className="thumb">
-        <GameArt game={gameFor(s.summary.exe, data.games)} name={name} kind="hero" />
+        <GameArt game={gameFor(s.summary.exe, data.games)} name={name} kind="hero" fallback={<FrameThumb id={s.id} chunks={s.frame_chunks} />} />
         {st.frame_count > 0 && (
           <span className="badge tl">
             <span className={`dot ${v.mark === "none" ? "" : v.mark}`} />

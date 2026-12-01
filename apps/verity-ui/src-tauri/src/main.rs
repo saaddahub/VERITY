@@ -7,6 +7,7 @@
 mod art;
 mod changes;
 mod storage;
+mod thumb;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -177,6 +178,18 @@ async fn session_trace(id: i64, chunks: u32) -> Res<Value> {
         .map(|f| f.frame_time_ms.is_finite().then_some(f.frame_time_ms))
         .collect();
     Ok(json!({ "qpc": qpc, "ms": ms }))
+}
+
+/// A session's frame time in `thumb::COLS` columns, for art-less thumbnails.
+#[tauri::command]
+async fn session_thumb(id: i64, chunks: u32) -> Res<Value> {
+    let frames = all_frames(id, chunks).await?;
+    let ms: Vec<f32> = frames.iter().map(|f| f.frame_time_ms).collect();
+    let (lo, hi) = thumb::columns(&ms, thumb::COLS);
+    let opt = |v: Vec<f32>| -> Vec<Option<f32>> {
+        v.into_iter().map(|x| x.is_finite().then_some(x)).collect()
+    };
+    Ok(json!({ "lo": opt(lo), "hi": opt(hi) }))
 }
 
 /// Writes the session's frames to the Downloads folder and returns the path.
@@ -440,6 +453,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             art::cover_art,
+            session_thumb,
             changes::changes_catalog,
             changes::changes_list,
             changes::changes_startup_items,

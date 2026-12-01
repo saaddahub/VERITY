@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
-import { CheckList, GameArt, gameFor, Icon, when } from "../ui.tsx";
+import { CheckList, FrameThumb, GameArt, gameFor, Icon, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Headline } from "./Headline.tsx";
 import { Trace, type Lane } from "./Trace.tsx";
@@ -56,7 +56,7 @@ export function Sessions({ data, selected, go }: { data: Data; selected?: number
               onClick={() => go({ name: "sessions", id: s.id })}
             >
               <span className="thumb" aria-hidden="true">
-                <GameArt game={gameFor(s.summary.exe, data.games)} name={appName(s.summary.exe)} kind="hero" />
+                <GameArt game={gameFor(s.summary.exe, data.games)} name={appName(s.summary.exe)} kind="hero" fallback={<FrameThumb id={s.id} chunks={s.frame_chunks} />} />
               </span>
               <span>
                 <span className="name">

@@ -331,6 +331,22 @@ const scanDone = {
   threats: [{ name: "Virus:DOS/EICAR_Test_File", severity: "Severe", status: "Quarantined" }],
 };
 
+/** The same shrinking the app's session_thumb does, so the preview draws real shapes. */
+function thumbOf(ms: (number | null)[], cols = 96) {
+  const lo: (number | null)[] = new Array(cols).fill(null);
+  const hi: (number | null)[] = new Array(cols).fill(null);
+  const total = ms.reduce<number>((a, m) => a + (m ?? 0), 0);
+  let t = 0;
+  for (const m of ms) {
+    if (m === null) continue;
+    const c = Math.min(cols - 1, Math.floor((t / total) * cols));
+    lo[c] = lo[c] === null ? m : Math.min(lo[c] as number, m);
+    hi[c] = hi[c] === null ? m : Math.max(hi[c] as number, m);
+    t += m;
+  }
+  return { lo, hi };
+}
+
 export async function preview<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const id = Number(args?.id);
@@ -340,6 +356,7 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     sessions_list: sessions.map(row),
     session_get: sessions.find((s) => s.id === id),
     session_trace: traces[id],
+    session_thumb: traces[id] && thumbOf(traces[id].ms),
     gpu_apps: [
       { pid: 21260, name: "framegen.exe", gpu_pct: 35.1 },
       { pid: 9804, name: "chrome.exe", gpu_pct: 4.2 },

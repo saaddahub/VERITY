@@ -334,7 +334,25 @@ export const api = {
   story: (id: number) => invoke<StoryData>("story_get", { id }),
   storyExport: (id: number) => invoke<string>("story_export", { id }),
   coverArt,
+  sessionThumb,
 };
+
+/** A session's frame time in 96 columns (fastest and slowest frame each). */
+export interface Thumb {
+  lo: (number | null)[];
+  hi: (number | null)[];
+}
+const thumbCache = new Map<number, Promise<Thumb | null>>();
+
+/** Cached per session: a recording never changes once saved. */
+function sessionThumb(id: number, chunks: number): Promise<Thumb | null> {
+  let hit = thumbCache.get(id);
+  if (!hit) {
+    hit = invoke<Thumb>("session_thumb", { id, chunks }).catch(() => null);
+    thumbCache.set(id, hit);
+  }
+  return hit;
+}
 
 export type ArtKind = "capsule" | "hero" | "logo" | "header";
 const artCache = new Map<string, Promise<string | null>>();

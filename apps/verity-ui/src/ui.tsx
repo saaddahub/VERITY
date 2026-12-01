@@ -1,7 +1,69 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { animate, stagger } from "animejs";
-import { api, type ArtKind, type Game, type Mark } from "./api.ts";
+import { api, type ArtKind, type Game, type Mark, type Thumb } from "./api.ts";
 import { markLabel, type Check } from "./checks.ts";
+import { yScale } from "./traceScale.ts";
+
+const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** A session's own frame time as its picture, for games without cover art.
+ *  Loads only once the tile scrolls into view; slow spikes draw in amber. */
+export function FrameThumb({ id, chunks }: { id: number; chunks: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [thumb, setThumb] = useState<Thumb | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let live = true;
+    const io = new IntersectionObserver((seen) => {
+      if (!seen.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      void api.sessionThumb(id, chunks).then((t) => live && setThumb(t));
+    });
+    io.observe(el);
+    return () => {
+      live = false;
+      io.disconnect();
+    };
+  }, [id, chunks]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !thumb) return;
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      el.width = Math.round(w * dpr);
+      el.height = Math.round(h * dpr);
+      const g = el.getContext("2d");
+      if (!g || w === 0) return;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const { top } = yScale(thumb.hi);
+      const lows = thumb.lo.filter((v): v is number => v !== null).sort((a, b) => a - b);
+      const typical = lows[Math.floor(lows.length / 2)] ?? top;
+      const pad = h * 0.2;
+      const y = (ms: number) => h - pad - (Math.min(ms, top) / top) * (h - pad * 1.6);
+      const col = w / thumb.hi.length;
+      g.lineWidth = Math.max(1.5, col * 0.55);
+      g.lineCap = "round";
+      thumb.hi.forEach((hi, i) => {
+        const lo = thumb.lo[i];
+        if (hi === null || lo === null) return;
+        const x = i * col + col / 2;
+        g.strokeStyle = hi > typical * 2 ? cssVar("--look") : cssVar("--ink-3");
+        g.beginPath();
+        g.moveTo(x, y(lo) + 1);
+        g.lineTo(x, y(hi) - 1);
+        g.stroke();
+      });
+    };
+    draw();
+    const ro = new ResizeObserver(draw);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [thumb]);
+  return <canvas ref={ref} className="art thumbtrace" aria-hidden="true" />;
+}
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -59,7 +121,7 @@ export const initials = (name: string) =>
 
 /** A game's art: Steam's cached image when there is one, otherwise a plain
  *  graphite tile with the game's initials, so colour only ever comes from real art. */
-export function GameArt({ game, name, kind }: { game?: Game | null; name: string; kind: ArtKind }) {
+export function GameArt({ game, name, kind, fallback }: { game?: Game | null; name: string; kind: ArtKind; fallback?: ReactNode }) {
   const appid = game?.source === "steam" ? game.launcher_id : null;
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -77,6 +139,7 @@ export function GameArt({ game, name, kind }: { game?: Game | null; name: string
       </div>
     );
   }
+  if (fallback) return <>{fallback}</>;
   return (
     <div className="art drawn" aria-hidden="true">
       <span>{initials(name)}</span>
