@@ -41,6 +41,9 @@ const SETTING_ENABLED: &str = "session_mode.enabled";
 const RESCAN_EVERY: Duration = Duration::from_secs(10 * 60);
 const ASK_AFTER_S: u32 = 10;
 const ASK_GPU_PCT: f32 = 20.0;
+/// The candidate check (a GPU counter read and a database lookup) runs this
+/// often, not every tick: a non-game app in front must cost next to nothing.
+const ASK_EVERY_S: u32 = 5;
 const MAX_NOTICES: usize = 50;
 
 /// Session-scoped system changes (M3, `crate::actions::JournalActions`).
@@ -188,6 +191,8 @@ struct Runner {
     foreground: Option<u32>,
     gpu: Option<PdhCounters>,
     ask_streak: (u32, u32),
+    /// Ticks since the last candidate check.
+    ask_tick: u32,
     asked: HashSet<String>,
 }
 
@@ -236,6 +241,7 @@ pub fn start(
         foreground: None,
         gpu: None,
         ask_streak: (0, 0),
+        ask_tick: 0,
         asked: HashSet::new(),
     };
     let task = tokio::spawn(runner.run(rx));
@@ -583,6 +589,10 @@ impl Runner {
         ) {
             return;
         }
+        self.ask_tick = (self.ask_tick + 1) % ASK_EVERY_S;
+        if self.ask_tick != 0 {
+            return;
+        }
         let Some((_, image)) = self.procs.get(&fg).cloned() else {
             return;
         };
@@ -615,7 +625,7 @@ impl Runner {
         } else {
             self.ask_streak.1 = 0;
         }
-        if self.ask_streak.1 >= ASK_AFTER_S {
+        if self.ask_streak.1 * ASK_EVERY_S >= ASK_AFTER_S {
             self.asked.insert(key);
             self.notice("ask_game", format!("Is {exe} a game?"), None, Some(exe));
         }

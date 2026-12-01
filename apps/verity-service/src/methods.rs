@@ -906,7 +906,9 @@ impl Handler for Service {
                         .tx
                         .send(Msg::Audio(audio.into_iter().take(4096).collect()));
                 }
-                Ok(json!({ "ok": true }))
+                // Audio matters only while a session runs (background actions
+                // skip apps playing sound), so the app lists it only then.
+                Ok(json!({ "ok": true, "want_audio": session_running(&self.session) }))
             }
 
             "storage.health" => {
