@@ -4117,6 +4117,7 @@ dependencies = [
 name = "verity-sys"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "tokio",
  "verity-core",
  "windows 0.61.3",

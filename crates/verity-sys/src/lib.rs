@@ -4,6 +4,7 @@
 pub mod actions;
 pub mod agent;
 pub mod cleanup;
+pub mod defender;
 pub mod elevate;
 pub mod etw;
 pub mod evtlog;
