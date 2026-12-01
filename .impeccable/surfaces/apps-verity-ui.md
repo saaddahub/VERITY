@@ -5,26 +5,26 @@ primary_target: "apps/verity-ui"
 related_targets: []
 ---
 
-# Surface brief: Verity desktop app (v0)
+# Surface brief: Verity desktop app
 
-Scope: the Tauri desktop app shell with four screens, Checkup (home), Games (Session Mode and the library, added 2026-11-17), Sessions (with Frame Story in the detail), Record. Visitor mode: Operate.
+Scope: the Tauri desktop app shell and all screens (Home, Games, Sessions, Record, Storage, Security, Changes). Visitor mode: Operate.
 
-Audience and job: gamers and everyday PC users equally, mixed technical level. Job: see the plain answer about the last recording and this PC, then record again or open the proof. Both a full window and a compact window (narrow) must work.
+Audience and job: gamers first, everyday PC users too. Job: see how the last game ran and why, browse games and sessions by their art, and reach the next action in one click.
 
-Constraints: no AI slop, no gamer RGB, no sterile dashboard, no hacker terminal, no walls of text (user, 2026-11-15). Unbuilt features (Doctor, actions, Lab) stay invisible. Answer first, numbers one click away.
+Constraints (owner, 2026-12-01): the previous "Workshop Inspection Report" look was rejected as generic and unfriendly (too much text and tables, unclear next step, no game identity). Bold gamer energy replaces the 2026-11-15 "no gamer RGB" constraint. Reference product: Medal's desktop app; take its structure and finish level, not its brand (no Medal name, logo or lime). Unbuilt features stay invisible; no fake scores.
 
-Decision: the user declined to choose on the decision page ("forget the choosing"), so the rolled direction stands.
+Decision: the owner rejected the rolled hand ("no one from these") and named Medal's desktop app; this is the standing exit, executed straight at Medal's craft level.
 
 ## Direction contract
 
-THESIS: Verity reads the PC like a garage inspection sheet: each system measured against its limit and marked OK, worth a look, or fix it, under a plain verdict sentence. It refuses the stat-tile dashboard and the instrument costume.
+THESIS: Verity looks and moves like a modern gaming companion app: content first, art first, status always visible. It refuses the report sheet and the stat-tile dashboard.
 
-OWN-WORLD: graphite ground with a darker rail, ruled sheet rows, and three-position check marks whose green, amber and red are the only state colours; one spot blue for actions and selection. Workshop-form grotesk (Barlow) for text, its condensed cut for column heads, a mono only for readings.
+OWN-WORLD: near-black ground, flat graphite panels with 8px corners and hairline edges, pill chips with a thin light border, Inter throughout with tabular numerals, real game cover art as the only large colour, one Verity violet accent for selection and primary actions, green, amber and red only for state.
 
-STORY: the user reads one sentence that says how the last recording went, scans the sheet to see what is fine and what is not, then records again or opens the session for the evidence.
+STORY: the user sees the session status strip, their last game's result on its own art, then their games and recent sessions as art tiles, and opens one for the evidence.
 
-FIRST VIEWPORT: left rail (Checkup, Sessions, Record; service status at the foot). Top of the work area: the verdict sentence as the page heading with the app, time and length beneath it, actions at right (Open session, Record again as primary). Below: four readings in one row. Then the inspection sheet: System, Reading, Limit, three-position mark, Note.
+FIRST VIEWPORT: 56px icon rail at left. Top status strip with chips (game state, Session Mode toggle, Undo all with keycap). Home: last-session banner on the game's hero art with verdict and three stats and Open session; "Your games" row of portrait covers; "Recent sessions" grid of 16:9 tiles with duration and FPS badges; right column with This PC and checks.
 
-FORM: Workshop Inspection Report, position 4 of the ordered list, seed key a5e9c067. Signature interaction: when a sheet loads, each row's mark ticks into its position in sequence; readings update in place with tabular numerals so nothing shifts.
+FORM: category standard (standing exit), Medal desktop app as the craft bar, seed key 53710b94.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
