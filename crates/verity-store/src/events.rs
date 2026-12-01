@@ -1,6 +1,7 @@
 //! Session events, session-to-game links and capture bounds (M4/M5).
 
 use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
 use verity_core::telemetry::SysEvent;
 
 use crate::{Store, StoreError};
@@ -12,6 +13,14 @@ pub struct SessionBounds {
     pub ended_qpc: u64,
     pub qpc_freq: u64,
     pub game_id: Option<i64>,
+}
+
+/// A game session during which Defender scanned (Frame Story `scan` event).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScanSession {
+    pub session_id: i64,
+    pub started_utc: String,
+    pub game: Option<String>,
 }
 
 /// Writes a session's events inside the caller's transaction.
@@ -77,6 +86,28 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("session {id}")))
     }
 
+    /// Sessions of the last `days` days during which Defender scanned, newest first.
+    pub fn scan_sessions(&self, days: u64) -> Result<Vec<ScanSession>, StoreError> {
+        let since = crate::format_utc(crate::unix_now().saturating_sub(days * 86_400));
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.started_utc, g.name FROM sessions s
+             LEFT JOIN games g ON g.id = s.game_id
+             WHERE s.started_utc >= ?1
+               AND EXISTS (SELECT 1 FROM events e WHERE e.session_id = s.id AND e.kind = 'scan')
+             ORDER BY s.started_utc DESC, s.id DESC LIMIT 5",
+        )?;
+        let rows = stmt
+            .query_map([since], |r| {
+                Ok(ScanSession {
+                    session_id: r.get(0)?,
+                    started_utc: r.get(1)?,
+                    game: r.get(2)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// All frames of a session, chunk by chunk.
     pub fn all_frames(&self, id: i64) -> Result<Vec<verity_core::metrics::Frame>, StoreError> {
         let chunks: u32 = self.conn.query_row(
@@ -125,23 +156,22 @@ mod tests {
                 "overhead_cpu_pct": 0.0, "overhead_budget_pct": 1.0
             }))
             .unwrap();
-        let id = s
-            .insert_session(&crate::NewSession {
-                pid: 1,
-                started_qpc: 100,
-                ended_qpc: 900,
-                qpc_freq: 10,
-                started_utc: "x",
-                summary: &summary,
-                frames: &[],
-                series: &[],
-                gaps: &[],
-                process_start_filetime: 1234,
-                game_id: Some(game),
-                profile_json: Some("{}"),
-                events: &[ev(300, "dpc"), ev(200, "disk_io")],
-            })
-            .unwrap();
+        let new = crate::NewSession {
+            pid: 1,
+            started_qpc: 100,
+            ended_qpc: 900,
+            qpc_freq: 10,
+            started_utc: "x",
+            summary: &summary,
+            frames: &[],
+            series: &[],
+            gaps: &[],
+            process_start_filetime: 1234,
+            game_id: Some(game),
+            profile_json: Some("{}"),
+            events: &[ev(300, "dpc"), ev(200, "disk_io")],
+        };
+        let id = s.insert_session(&new).unwrap();
         let back = s.events(id).unwrap();
         assert_eq!(back, [ev(200, "disk_io"), ev(300, "dpc")]);
         assert!(s.events(id + 1).unwrap().is_empty());
@@ -167,5 +197,23 @@ mod tests {
         assert_eq!(start, 1234);
         assert!(matches!(s.bounds(99), Err(StoreError::NotFound(_))));
         assert!(s.all_frames(id).unwrap().is_empty());
+
+        assert!(s.scan_sessions(30).unwrap().is_empty());
+        let now = crate::utc_now();
+        let scanned = s
+            .insert_session(&crate::NewSession {
+                started_utc: &now,
+                events: &[ev(400, "scan")],
+                ..new
+            })
+            .unwrap();
+        assert_eq!(
+            s.scan_sessions(30).unwrap(),
+            [ScanSession {
+                session_id: scanned,
+                started_utc: now,
+                game: Some("G".into()),
+            }]
+        );
     }
 }

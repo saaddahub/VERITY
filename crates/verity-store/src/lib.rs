@@ -5,7 +5,7 @@ pub mod events;
 pub mod games;
 pub mod journal;
 
-pub use events::SessionBounds;
+pub use events::{ScanSession, SessionBounds};
 pub use games::{GameRow, NewGame, SyncResult};
 
 use std::path::Path;
@@ -231,13 +231,16 @@ impl Store {
 
 /// Current UTC time as `YYYY-MM-DDThh:mm:ssZ`.
 pub fn utc_now() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    format_utc(secs)
+    format_utc(unix_now())
 }
 
-fn format_utc(unix_secs: u64) -> String {
+pub(crate) fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+pub(crate) fn format_utc(unix_secs: u64) -> String {
     // Days-to-civil conversion (Howard Hinnant's algorithm).
     let days = unix_secs / 86_400;
     let z = days + 719_468;

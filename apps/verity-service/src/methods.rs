@@ -43,6 +43,8 @@ const SETTING_RESTORE_POINT: &str = "actions.restore_point_done";
 const MAX_DURATION_S: f64 = 6.0 * 3600.0;
 /// Most timeline events `story.get` returns.
 const MAX_STORY_EVENTS: usize = 4000;
+/// How far back the Security screen looks for Defender scans during play.
+const GAME_SCAN_DAYS: u64 = 30;
 
 pub struct Service {
     store: Arc<Mutex<Store>>,
@@ -900,10 +902,19 @@ impl Handler for Service {
             "junk.measure" => self.junk(params(p)?, false).await,
             "junk.clean" => self.junk(params(p)?, true).await,
 
-            "security.status" => tokio::task::spawn_blocking(crate::security::status)
-                .await
-                .map_err(internal)?
-                .map_err(internal),
+            "security.status" => {
+                let mut status = tokio::task::spawn_blocking(crate::security::status)
+                    .await
+                    .map_err(internal)?
+                    .map_err(internal)?;
+                // Frame Story saw these scans during play (the game-time note).
+                status["game_scans"] = to_json(
+                    self.store()?
+                        .scan_sessions(GAME_SCAN_DAYS)
+                        .map_err(store_error)?,
+                )?;
+                Ok(status)
+            }
             "scan.start" => self.scan_start(params(p)?),
             "scan.status" => Ok(self.scan.lock().map_err(internal)?.to_json()),
             "signatures.update" => {
