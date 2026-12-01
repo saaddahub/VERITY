@@ -2,6 +2,20 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-01 — Background footprint: the window goes, the tray stays
+
+Owner rule: Verity is a background app and must be light. Measured on the dev
+laptop (debug build): with the window open the app and its WebView2 took 7
+processes, 472 MB working set, 233 MB private, 0.78% of one core idle.
+**Closing the window now destroys it** instead of hiding it; the tray, panic
+hotkey and Session Mode agent stay, and "Open Verity" builds the window again.
+Closed to the tray: 1 process, 37 MB working set, 9.5 MB private, 0.05% of one
+core (16 ms CPU in 30 s). Also: the service's "is this a game?" check (a GPU
+counter read and a database lookup) runs every 5 s instead of every second;
+the agent lists audio sessions only while a session runs (the service says so
+in its reply); the page stops polling while minimised. The idle service was
+below the 0.8% resolution of the process CPU counter before these changes.
+
 ## 2026-12-01 — Games found without a launcher; the library rescans by itself
 
 Owner report: the library kept uninstalled games (Forza) and missed repacks
