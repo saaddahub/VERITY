@@ -346,12 +346,16 @@ fn report_foreground() {
         };
         let (mut last, mut last_audio) = (None, None);
         let mut tick = 0u64;
+        // The service says when it needs audio: only while a session runs.
+        let mut want_audio = false;
         loop {
             tick = tick.wrapping_add(1);
             std::thread::sleep(Duration::from_millis(500));
             let now = verity_sys::agent::foreground_pid();
-            // Audio sessions every 2 s: background actions skip apps playing sound.
-            let audio = if tick.is_multiple_of(4) {
+            // Audio sessions every 2 s during a session: background actions skip apps playing sound.
+            let audio = if !want_audio {
+                None
+            } else if tick.is_multiple_of(4) {
                 verity_sys::agent::audio_pids().ok().map(|mut a| {
                     a.sort_unstable();
                     a
@@ -363,8 +367,13 @@ fn report_foreground() {
             // A report at least every 5 s tells the service the app is running.
             if now != last || audio != last_audio || tick.is_multiple_of(10) {
                 let msg = json!({ "pid": pid, "audio": audio });
-                if rt.block_on(call("agent.foreground", msg)).is_ok() {
+                if let Ok(reply) = rt.block_on(call("agent.foreground", msg)) {
                     (last, last_audio) = (now, audio);
+                    let wanted = reply["want_audio"].as_bool().unwrap_or(false);
+                    if wanted && !want_audio {
+                        tick = 3; // read audio on the next pass, not up to 2 s later
+                    }
+                    want_audio = wanted;
                 }
             }
         }
@@ -419,11 +428,25 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Brings the window back, building it again if it was closed.
 fn show(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        return;
+    }
+    let Some(config) = app.config().app.windows.first().cloned() else {
+        return;
+    };
+    match tauri::WebviewWindowBuilder::from_config(app, &config).and_then(|b| b.build()) {
+        Ok(w) => {
+            let _ = w.set_focus();
+        }
+        Err(e) => {
+            let _ =
+                verity_sys::agent::error_box("Verity", &format!("Could not open the window: {e}"));
+        }
     }
 }
 
@@ -443,14 +466,8 @@ fn main() {
             tray(app)?;
             Ok(())
         })
-        // Closing the window keeps Verity in the tray, so the panic hotkey and
-        // tray command still work. Quit from the tray menu.
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
+        // Closing the window destroys it, so its WebView2 processes (about
+        // 440 MB measured) go too; the tray, panic hotkey and agent stay.
         .invoke_handler(tauri::generate_handler![
             art::cover_art,
             session_thumb,
@@ -503,10 +520,20 @@ fn main() {
             storage::storage_health,
             storage::storage_optimize
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             // No console in a GUI app; the message box is the only place to say it.
             let _ = verity_sys::agent::error_box("Verity", &format!("Verity could not start: {e}"));
             std::process::exit(1);
+        })
+        .run(|_, event| {
+            // The window closing is not the app quitting: Verity stays in the
+            // tray (hotkey, Session Mode reports) until Quit, which passes a code.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
         });
 }
