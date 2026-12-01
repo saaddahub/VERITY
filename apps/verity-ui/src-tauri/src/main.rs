@@ -272,6 +272,31 @@ async fn signatures_update() -> Res<Value> {
     call("signatures.update", Value::Null).await
 }
 
+/// Scans a file or folder the user picked. It runs here, under the user's
+/// account, so the path never goes to the service (docs/15-malware-scan.md).
+#[tauri::command]
+async fn scan_path(path: String) -> Res<Value> {
+    let session = call("session.status", Value::Null).await?;
+    if session["status"]["state"].as_str() != Some("idle") {
+        return Err("Scans wait until your game session ends".into());
+    }
+    let path = PathBuf::from(path);
+    if !path.exists() {
+        return Err("That file or folder is no longer there".into());
+    }
+    let started = std::time::Instant::now();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        verity_sys::defender::scan(verity_sys::defender::Scan::Custom(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(json!({
+        "result": r.result,
+        "threats": r.threats,
+        "elapsed_s": started.elapsed().as_secs(),
+    }))
+}
+
 #[tauri::command]
 fn security_open() -> Res<()> {
     verity_sys::wsc::open_windows_security().map_err(|e| e.to_string())
@@ -398,6 +423,7 @@ fn main() {
     }
     report_foreground();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(storage::Storage::default())
         .setup(|app| {
             tray(app)?;
@@ -434,6 +460,7 @@ fn main() {
             scan_start,
             scan_status,
             signatures_update,
+            scan_path,
             security_open,
             service_status,
             service_setup,
