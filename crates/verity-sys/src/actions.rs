@@ -2,6 +2,7 @@
 //! (docs/05-actions.md). Processes are always opened by identity (pid plus
 //! creation time) and only with the rights each change needs.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -33,9 +34,9 @@ use windows::Win32::System::SystemInformation::{
     CpuSetInformation, GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION,
 };
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, GetProcessDefaultCpuSets, GetProcessInformation, GetProcessTimes,
-    OpenProcess, ProcessPowerThrottling, SetProcessDefaultCpuSets, SetProcessInformation,
-    PROCESS_ACCESS_RIGHTS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    GetCurrentProcess, GetExitCodeProcess, GetProcessDefaultCpuSets, GetProcessInformation,
+    GetProcessTimes, OpenProcess, ProcessPowerThrottling, SetProcessDefaultCpuSets,
+    SetProcessInformation, PROCESS_ACCESS_RIGHTS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
     PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
     PROCESS_SET_LIMITED_INFORMATION,
 };
@@ -70,6 +71,28 @@ fn created(h: HANDLE) -> Result<u64, OsError> {
     unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) }
         .map_err(hresult("GetProcessTimes"))?;
     Ok(filetime(c))
+}
+
+/// Every process's start time, keyed by pid, without opening any process.
+/// Empty (every start time unknown, so nothing is touched) when the snapshot
+/// is unavailable or disagrees with this process's own start time.
+fn start_times() -> HashMap<u32, u64> {
+    let times = match crate::undocumented::process_start_times() {
+        Ok(Some(t)) => t,
+        Ok(None) => return HashMap::new(),
+        Err(e) => {
+            tracing::warn!("process snapshot unavailable: {e}");
+            return HashMap::new();
+        }
+    };
+    // SAFETY: the pseudo-handle for the current process is always valid.
+    let own = created(unsafe { GetCurrentProcess() });
+    let map: HashMap<u32, u64> = times.into_iter().collect();
+    if own.ok() != map.get(&std::process::id()).copied() {
+        tracing::warn!("process snapshot start times failed the self-check; not used");
+        return HashMap::new();
+    }
+    map
 }
 
 /// Opens a process with `access` (plus limited query, to check identity).
@@ -264,7 +287,10 @@ fn current_devmode(device: &str) -> Result<windows::Win32::Graphics::Gdi::DEVMOD
 }
 
 impl ActionSys for WinActionSys {
+    /// Opens no process: names come from a Toolhelp snapshot and start times
+    /// from [`start_times`], so listing never touches a game or anti-cheat.
     fn processes(&self) -> Result<Vec<ProcInfo>, OsError> {
+        let starts = start_times();
         // SAFETY: no preconditions; the handle is closed below.
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
             .map_err(hresult("CreateToolhelp32Snapshot"))?;
@@ -281,12 +307,7 @@ impl ActionSys for WinActionSys {
             // SAFETY: plain call with an out-parameter. Failure leaves 0, which
             // means "system", so the process is never touched.
             let _ = unsafe { ProcessIdToSessionId(pid, &mut session) };
-            // Creation time needs a limited-query handle; 0 when Windows refuses.
-            // SAFETY: plain call; the handle is closed by `Proc`.
-            let created = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-                .ok()
-                .and_then(|h| created(Proc(h).0).ok())
-                .unwrap_or(0);
+            let created = starts.get(&pid).copied().unwrap_or(0);
             out.push(ProcInfo {
                 key: ProcKey { pid, created },
                 parent: entry.th32ParentProcessID,
@@ -609,5 +630,26 @@ impl ActionSys for WinActionSys {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_start_times_pass_the_self_check() {
+        let starts = start_times();
+        assert!(
+            starts.contains_key(&std::process::id()),
+            "fell back: the snapshot disagreed with GetProcessTimes"
+        );
+        let me = WinActionSys
+            .processes()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.key.pid == std::process::id())
+            .unwrap();
+        assert_ne!(me.key.created, 0);
     }
 }

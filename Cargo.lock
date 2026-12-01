@@ -4031,6 +4031,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "tokio",
+ "tracing",
  "verity-core",
  "windows 0.61.3",
  "windows-core 0.61.2",
