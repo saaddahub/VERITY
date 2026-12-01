@@ -1,4 +1,4 @@
-import type { AvProduct, SecurityStatus } from "./api.ts";
+import type { AvProduct, CustomScan, ScanStatus, SecurityStatus } from "./api.ts";
 
 /** "today", "yesterday", "9 days ago"; null when Defender says never. */
 export function ago(days: number | null): string {
@@ -36,4 +36,23 @@ const isDefender = (p: AvProduct) => /^(microsoft|windows) defender/i.test(p.nam
 export function otherProduct(s: SecurityStatus): AvProduct | null {
   const p = protector(s);
   return p && !isDefender(p) ? p : null;
+}
+
+/** The last part of a path, so only the name the user picked is shown. */
+export function baseName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** A custom scan as the scan section shows it: running, or what Defender said. */
+export function customScan(target: string, r?: CustomScan | { error: string }): ScanStatus {
+  const base = { kind: "custom" as const, target, elapsed_s: null, result: null, error: null, threats: [] };
+  if (!r) return { ...base, state: "running" };
+  if ("error" in r) return { ...base, state: "failed", error: r.error };
+  return { ...base, state: r.result === 0 ? "done" : "failed", elapsed_s: r.elapsed_s, result: r.result, threats: r.threats };
+}
+
+/** "Forza Horizon 5 on 28 Nov", from a Frame Story session with a Defender scan. */
+export function playedOn(s: SecurityStatus["game_scans"][number], locale?: string): string {
+  const day = new Date(s.started_utc).toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${s.game ?? "a game"} on ${day}`;
 }

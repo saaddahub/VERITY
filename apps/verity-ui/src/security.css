@@ -17,6 +17,8 @@
 .sec-scan { padding: 16px 20px; border-top: 1px solid var(--rule-soft); font-size: 14px; }
 .sec-scan:first-child { border-top: 0; }
 .sec-note { max-width: 70ch; }
+.sec-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.sec-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* A running scan breathes; reduced motion keeps the dot still. */
 .sec-pulse { animation: sec-pulse 1.6s ease-in-out infinite; }

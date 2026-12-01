@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { security, type ScanStatus, type SecurityStatus } from "../api.ts";
 import type { Data } from "../App.tsx";
-import { ago, elapsed, otherProduct, protector, stateLabel } from "../security.ts";
+import { ago, baseName, customScan, elapsed, otherProduct, playedOn, protector, stateLabel } from "../security.ts";
 import { Icon } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
 /** How often the app asks how a running scan is going. */
 const SCAN_POLL_MS = 2000;
 
-const kindLabel = { quick: "Quick scan", full: "Full scan" } as const;
+const kindLabel = { quick: "Quick scan", full: "Full scan", custom: "Scan" } as const;
 
 export function Security({ data }: { data: Data }) {
   const [status, setStatus] = useState<SecurityStatus | null>(null);
@@ -29,9 +29,10 @@ export function Security({ data }: { data: Data }) {
     load().catch((e) => setMessage({ text: String(e), error: true }));
   }, [running, load]);
 
-  // While a scan runs, follow it; reload the status when it ends (last scan dates change).
+  // While a service scan runs, follow it; reload the status when it ends (last
+  // scan dates change). A custom scan runs in the app and reports when done.
   useEffect(() => {
-    if (scan?.state !== "running") return;
+    if (scan?.state !== "running" || scan.kind === "custom") return;
     const timer = setInterval(async () => {
       const sc = await security.scanStatus().catch(() => null);
       if (!sc) return;
@@ -39,7 +40,7 @@ export function Security({ data }: { data: Data }) {
       if (sc.state !== "running") void security.status().then(setStatus, () => {});
     }, SCAN_POLL_MS);
     return () => clearInterval(timer);
-  }, [scan?.state]);
+  }, [scan?.state, scan?.kind]);
 
   if (!running) return <ServiceGate data={data} />;
 
@@ -63,6 +64,18 @@ export function Security({ data }: { data: Data }) {
       return r.result === 0 ? "Definitions are up to date." : `Defender could not update (code ${r.result}).`;
     });
   const openWs = () => run("open", () => security.openWindowsSecurity());
+  // shortcut: the result lives in this screen; leaving it mid-scan loses the result, not the scan.
+  const scanPicked = async (directory: boolean) => {
+    setMessage(null);
+    const path = await security.pick(directory).catch(() => null);
+    if (!path) return;
+    const target = baseName(path);
+    setScan(customScan(target));
+    const r = await security
+      .scanPath(path)
+      .catch((e) => ({ error: String(e).replace(/^Error: /, "") }));
+    setScan(customScan(target, r));
+  };
 
   const on = status ? protector(status) : null;
   const other = status ? otherProduct(status) : null;
@@ -135,14 +148,16 @@ export function Security({ data }: { data: Data }) {
       {scan && scan.state !== "idle" && scan.kind && (
         <section className="sec" aria-labelledby="scan">
           <h2 id="scan" className="section-title">
-            {kindLabel[scan.kind]}
+            {scan.target ? `Scan of ${scan.target}` : kindLabel[scan.kind]}
           </h2>
           <div className="sheet" role="status" aria-live="polite">
             <div className="sec-scan">
               {scan.state === "running" && (
                 <span className="sec-line">
                   <span className="dot look sec-pulse" />
-                  Running for {elapsed(scan.elapsed_s)}. You can keep using the PC; Defender works in the background.
+                  {scan.kind === "custom"
+                    ? "Defender is checking it. A folder with many files can take a while."
+                    : `Running for ${elapsed(scan.elapsed_s)}. You can keep using the PC; Defender works in the background.`}
                 </span>
               )}
               {scan.state === "failed" && (
@@ -188,6 +203,50 @@ export function Security({ data }: { data: Data }) {
           </div>
         </section>
       )}
+
+      {canScan && (
+        <section className="sec" aria-labelledby="custom">
+          <h2 id="custom" className="section-title">
+            Scan a file or folder
+          </h2>
+          <div className="sheet">
+            <div className="sec-scan sec-custom">
+              <span>Check a download or a USB drive before you open it.</span>
+              <span className="sec-buttons">
+                <button className="btn" onClick={() => scanPicked(false)} disabled={busy !== null || scanning || inGame}>
+                  Choose a file…
+                </button>
+                <button className="btn" onClick={() => scanPicked(true)} disabled={busy !== null || scanning || inGame}>
+                  Choose a folder…
+                </button>
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* `?.`: a service installed before this screen sends no game_scans. */}
+      {status?.game_scans?.length ? (
+        <section className="sec" aria-labelledby="play">
+          <h2 id="play" className="section-title">
+            Scans during play
+          </h2>
+          <div className="sheet">
+            <div className="sec-scan">
+              <span className="sec-line">
+                <span className="dot look" />
+                Defender scanned while you played {status.game_scans.map((s) => playedOn(s)).join(", ")}. A scan
+                competes with the game for the disk and processor.
+              </span>
+            </div>
+          </div>
+          <p className="hint sec-note">
+            Defender's regular scans usually run during Windows' automatic maintenance. To move them to an hour you
+            don't play, open Control Panel › Security and Maintenance › Maintenance › Change maintenance settings.
+            Verity does not change this for you.
+          </p>
+        </section>
+      ) : null}
 
       {status && (
         <section className="sec" aria-labelledby="avs">

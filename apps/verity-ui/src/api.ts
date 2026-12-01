@@ -353,6 +353,8 @@ export interface SecurityStatus {
     quick_scan_days: number | null;
     full_scan_days: number | null;
   } | null;
+  /** Game sessions of the last 30 days during which Defender scanned (Frame Story). */
+  game_scans: { session_id: number; started_utc: string; game: string | null }[];
 }
 
 export interface Threat {
@@ -364,7 +366,9 @@ export interface Threat {
 
 export interface ScanStatus {
   state: "idle" | "running" | "done" | "failed";
-  kind: "quick" | "full" | null;
+  kind: "quick" | "full" | "custom" | null;
+  /** A custom scan's file or folder name, for display only. */
+  target?: string;
   elapsed_s: number | null;
   result: number | null;
   error: string | null;
@@ -378,7 +382,21 @@ export const security = {
   scanStatus: () => invoke<ScanStatus>("scan_status"),
   updateSignatures: () => invoke<{ result: number }>("signatures_update"),
   openWindowsSecurity: () => invoke<void>("security_open"),
+  /** Asks the user for a file or folder; null when they cancel. */
+  pick: async (directory: boolean): Promise<string | null> => {
+    if (!inTauri) return directory ? "D:\\Downloads" : "D:\\Downloads\\setup.exe";
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    return open({ directory, multiple: false, title: directory ? "Folder to scan" : "File to scan" });
+  },
+  /** Scans a picked file or folder in the app, never through the service. */
+  scanPath: (path: string) => invoke<CustomScan>("scan_path", { path }),
 };
+
+export interface CustomScan {
+  result: number;
+  threats: Threat[];
+  elapsed_s: number;
+}
 
 /** Listens to a Tauri event; in the browser preview nothing is ever sent. */
 async function listen<T>(event: string, cb: (payload: T) => void): Promise<() => void> {

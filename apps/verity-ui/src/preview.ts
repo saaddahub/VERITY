@@ -310,6 +310,7 @@ const securityStatus = defenderActive
       products: [{ name: "Microsoft Defender Antivirus", state: "on", up_to_date: true }],
       can_scan: true,
       defender: { mode: "Normal", real_time: true, signature_age_days: 0, quick_scan_days: 2, full_scan_days: 41 },
+      game_scans: [],
     }
   : {
       products: [
@@ -318,6 +319,7 @@ const securityStatus = defenderActive
       ],
       can_scan: false,
       defender: { mode: "Not running", real_time: false, signature_age_days: null, quick_scan_days: null, full_scan_days: null },
+      game_scans: [{ session_id: 4, started_utc: "2026-11-28T21:14:00Z", game: "Forza Horizon 5" }],
     };
 const scanDone = {
   state: "done",
@@ -359,6 +361,7 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     storage_suggestions: suggestions,
     storage_health: health,
     security_status: securityStatus,
+    scan_path: { result: 0, threats: [], elapsed_s: 3 },
     scan_status: defenderActive ? scanDone : { state: "idle", kind: null, elapsed_s: null, result: null, error: null, threats: [] },
     changes_catalog: changeCatalog,
     changes_list: journal,
