@@ -201,7 +201,7 @@ button.chip[disabled] { opacity: 0.5; cursor: not-allowed; background: none; }
   overflow: auto;
   padding: 24px 28px 40px;
 }
-.work-inner { max-width: 1320px; display: grid; gap: 22px; }
+.work-inner { max-width: 2200px; display: grid; gap: 22px; }
 
 /* ---------- page headings and verdicts ---------- */
 .verdict {
