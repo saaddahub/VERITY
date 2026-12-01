@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Game, type Notice } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
-import { GameArt, Icon } from "../ui.tsx";
+import { GameArt, Icon, initials } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
 const sourceName: Record<Game["source"], string> = {
@@ -19,6 +19,8 @@ const sourceName: Record<Game["source"], string> = {
 };
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+/** Only Steam keeps cover art on this PC; other games get a compact row. */
+const hasArt = (g: Game) => g.source === "steam";
 
 export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
   const [games, setGames] = useState<Game[] | null>(null);
@@ -94,6 +96,18 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
       setGames(await api.games());
     });
 
+  const RemoveButton = ({ g }: { g: Game }) => (
+    <button
+      className="gremove"
+      onClick={() => remove(g)}
+      disabled={busy !== null}
+      aria-label={`Remove ${g.name} from the library`}
+      title="Remove from the library"
+    >
+      <Icon name="close" />
+    </button>
+  );
+
   return (
     <>
       <section className="verdict" aria-labelledby="gh">
@@ -148,26 +162,38 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
             Riot, Rockstar and Amazon Games. Add one by its program file below.
           </p>
         )}
-        {games && games.length > 0 && (
+        {games && games.some(hasArt) && (
           <ul className="gcovers">
-            {games.map((g) => (
+            {games.filter(hasArt).map((g) => (
               <li key={g.id} className="gcover">
                 <GameArt game={g} name={g.name} kind="capsule" />
-                <button
-                  className="gremove"
-                  onClick={() => remove(g)}
-                  disabled={busy !== null}
-                  aria-label={`Remove ${g.name} from the library`}
-                  title="Remove from the library"
-                >
-                  <Icon name="close" />
-                </button>
+                <RemoveButton g={g} />
                 <span className="name">{g.name}</span>
                 <span className="src" title={g.exe_path}>
                   {sourceName[g.source]} · {fileName(g.exe_path)}
                 </span>
               </li>
             ))}
+          </ul>
+        )}
+        {games && games.some((g) => !hasArt(g)) && (
+          <ul className="gcompact" aria-label="Games without cover art">
+            {games
+              .filter((g) => !hasArt(g))
+              .map((g) => (
+                <li key={g.id}>
+                  <span className="mono" aria-hidden="true">
+                    {initials(g.name)}
+                  </span>
+                  <span className="who">
+                    <span className="name">{g.name}</span>
+                    <span className="src" title={g.exe_path}>
+                      {sourceName[g.source]} · {fileName(g.exe_path)}
+                    </span>
+                  </span>
+                  <RemoveButton g={g} />
+                </li>
+              ))}
           </ul>
         )}
         <div className="panel">
