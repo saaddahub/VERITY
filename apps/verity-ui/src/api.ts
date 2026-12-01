@@ -333,7 +333,28 @@ export const api = {
     invoke<unknown>("games_answer", { exe, answer }),
   story: (id: number) => invoke<StoryData>("story_get", { id }),
   storyExport: (id: number) => invoke<string>("story_export", { id }),
+  coverArt,
 };
+
+export type ArtKind = "capsule" | "hero" | "logo" | "header";
+const artCache = new Map<string, Promise<string | null>>();
+
+/** A Steam game's cached art as an object URL, or null when Steam has none
+ *  (and always in the browser preview, which has no access to Steam's cache). */
+function coverArt(appid: string, kind: ArtKind): Promise<string | null> {
+  const key = `${appid}/${kind}`;
+  let hit = artCache.get(key);
+  if (!hit) {
+    hit = inTauri
+      ? import("@tauri-apps/api/core")
+          .then(({ invoke }) => invoke<ArrayBuffer>("cover_art", { appid, kind }))
+          .then((buf) => URL.createObjectURL(new Blob([buf])))
+          .catch(() => null)
+      : Promise.resolve(null);
+    artCache.set(key, hit);
+  }
+  return hit;
+}
 
 /** Changes: per-user actions run in the app as the user; the journal lives in the service. */
 export const changes = {

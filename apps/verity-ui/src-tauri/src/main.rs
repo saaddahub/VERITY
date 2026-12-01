@@ -4,6 +4,7 @@
 // A GUI app: never open a console window, in debug builds too.
 #![windows_subsystem = "windows"]
 
+mod art;
 mod changes;
 mod storage;
 
@@ -438,6 +439,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            art::cover_art,
             changes::changes_catalog,
             changes::changes_list,
             changes::changes_startup_items,
