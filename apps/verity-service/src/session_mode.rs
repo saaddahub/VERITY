@@ -6,7 +6,7 @@
 //! [`Msg`]s, so there are no locks around the machine.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -41,26 +41,19 @@ const ASK_AFTER_S: u32 = 10;
 const ASK_GPU_PCT: f32 = 20.0;
 const MAX_NOTICES: usize = 50;
 
-/// Session-scoped system changes. M3 (Actions and journal) supplies the real
-/// implementation; until then nothing is changed and nothing needs reverting.
+/// Session-scoped system changes (M3, `crate::actions::JournalActions`).
 pub trait SessionActions: Send {
-    fn apply(&mut self, game_pid: u32, profile: &Profile);
-    fn on_new_process(&mut self, pid: u32, image: &str);
+    fn apply(&mut self, game: ProcId, profile: &Profile);
+    fn on_new_process(&mut self, pid: u32, create_time: u64);
+    /// The agent's foreground and audio reports, for the exclusion list.
+    fn foreground(&mut self, pid: u32);
+    fn audio(&mut self, pids: Vec<u32>);
     fn pause(&mut self);
     fn resume(&mut self);
-    fn revert_all(&mut self);
-}
-
-// shortcut: no session actions until the M3 action framework lands; the hooks
-// are called at the right moments so M3 only has to implement this trait.
-pub struct NoActions;
-
-impl SessionActions for NoActions {
-    fn apply(&mut self, _: u32, _: &Profile) {}
-    fn on_new_process(&mut self, _: u32, _: &str) {}
-    fn pause(&mut self) {}
-    fn resume(&mut self) {}
-    fn revert_all(&mut self) {}
+    /// Puts back everything; a line for the user when something was kept or failed.
+    fn revert_all(&mut self) -> Option<String>;
+    /// Once a second: retries reverts that had to wait.
+    fn tick(&mut self);
 }
 
 pub enum Msg {
@@ -74,6 +67,8 @@ pub enum Msg {
         oneshot::Sender<Result<(), String>>,
     ),
     Foreground(u32),
+    /// Processes with an active audio session, from the agent.
+    Audio(Vec<u32>),
     LibraryChanged,
     Answer {
         exe: String,
@@ -182,6 +177,9 @@ struct Runner {
     devices: Vec<(String, String)>,
     procs: HashMap<u32, (u64, String)>,
     running: Option<Running>,
+    /// A capture to start once the previous segment of this session has
+    /// released the capture lock (a relaunch right after an exit).
+    wanted: Option<ProcId>,
     acc: Option<Acc>,
     finishers: Vec<JoinHandle<()>>,
     watcher: bool,
@@ -204,14 +202,19 @@ pub fn start(
     store: Arc<Mutex<Store>>,
     capturing: Arc<tokio::sync::Mutex<()>>,
     presentmon: PathBuf,
+    startup_notice: Option<String>,
 ) -> (Handle, JoinHandle<()>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let view = Arc::new(Mutex::new(View::default()));
+    if let Some(text) = startup_notice {
+        lock(&view).notice("info", text, None, None);
+    }
     let enabled = lock(&store)
         .setting(SETTING_ENABLED)
         .ok()
         .flatten()
         .is_none_or(|v| v != "0");
+    let actions = Box::new(crate::actions::JournalActions::new(store.clone()));
     let runner = Runner {
         store,
         capturing,
@@ -219,11 +222,12 @@ pub fn start(
         view: view.clone(),
         tx: tx.clone(),
         machine: Machine::new(enabled),
-        actions: Box::new(NoActions),
+        actions,
         library: Vec::new(),
         devices: verity_sys::games::dos_devices(),
         procs: HashMap::new(),
         running: None,
+        wanted: None,
         acc: None,
         finishers: Vec::new(),
         watcher: false,
@@ -355,6 +359,15 @@ impl Runner {
         None
     }
 
+    /// The process the machine is arming or running a session for.
+    fn session_proc(&self) -> Option<ProcId> {
+        match self.machine.status() {
+            verity_session::machine::Status::Arming { proc, .. }
+            | verity_session::machine::Status::Active { proc, .. } => Some(proc),
+            verity_session::machine::Status::Idle { .. } => None,
+        }
+    }
+
     fn game_for(&mut self, nt_image: &str) -> Option<GameRef> {
         let dos = self.dos_path(nt_image)?;
         self.library
@@ -390,7 +403,7 @@ impl Runner {
                     });
                 }
                 if self.watcher {
-                    self.actions.on_new_process(pid, &image);
+                    self.actions.on_new_process(pid, create_time);
                 }
                 let game = self.game_for(&image);
                 let proc = ProcId {
@@ -403,10 +416,21 @@ impl Runner {
                 if self.procs.get(&pid).is_some_and(|p| p.0 == create_time) {
                     self.procs.remove(&pid);
                 }
-                let proc = ProcId {
+                let mut proc = ProcId {
                     pid,
                     start: create_time,
                 };
+                // A process that was running before the watcher started (a
+                // manual start after a service restart) is held with start 0
+                // until this event brings its creation time. Its pid cannot be
+                // reused while it lives, so the first stop for that pid is its own.
+                let unknown = ProcId { pid, start: 0 };
+                if self.session_proc() == Some(unknown) {
+                    if let Some(acc) = self.acc.as_mut().filter(|a| a.proc == unknown) {
+                        acc.proc.start = create_time;
+                    }
+                    proc = unknown;
+                }
                 self.feed(Input::ProcessExit { proc }).await;
             }
             Msg::Input(input, ack) => {
@@ -431,7 +455,11 @@ impl Runner {
                 let r = self.manual_start(pid, exe.as_deref()).await;
                 let _ = reply.send(r);
             }
-            Msg::Foreground(pid) => self.on_foreground(pid).await,
+            Msg::Foreground(pid) => {
+                self.actions.foreground(pid);
+                self.on_foreground(pid).await
+            }
+            Msg::Audio(pids) => self.actions.audio(pids),
             Msg::LibraryChanged => self.refresh_library(),
             Msg::Answer { exe, answer } => self.on_answer(&exe, &answer).await,
         }
@@ -450,6 +478,8 @@ impl Runner {
                 name: target.name.clone(),
                 exe: target.name.clone(),
             });
+        // 0 when the process started before the watcher; its stop event fills
+        // in the creation time (see the `ProcEvent::Stop` handling).
         let start = self.procs.get(&target.pid).map_or(0, |p| p.0);
         if !matches!(
             self.machine.status(),
@@ -503,6 +533,12 @@ impl Runner {
     }
 
     async fn on_tick(&mut self) {
+        self.actions.tick();
+        if let Some(proc) = self.wanted.take() {
+            if self.running.is_none() && self.session_proc() == Some(proc) {
+                self.start_capture(proc);
+            }
+        }
         let mut inputs = vec![Input::Tick];
         if let Some(r) = &self.running {
             if r.frames.load(Ordering::Relaxed) > 0 {
@@ -578,10 +614,9 @@ impl Runner {
         if answer == "game" {
             if let Some((pid, ct, img)) = image {
                 if let Some(dos) = self.dos_path(&img) {
-                    let name = exe
-                        .trim_end_matches(".exe")
-                        .trim_end_matches(".EXE")
-                        .to_string();
+                    let name = Path::new(exe)
+                        .file_stem()
+                        .map_or_else(|| exe.to_string(), |s| s.to_string_lossy().into_owned());
                     let added = lock(&self.store).add_game(&NewGame {
                         name: &name,
                         exe_path: &dos,
@@ -626,9 +661,20 @@ impl Runner {
             Command::StopCapture { keep } => self.stop_capture(keep),
             Command::ApplyProfile { game, game_pid } => {
                 let profile = self.profile_for(&game);
-                self.actions.apply(game_pid, &profile);
+                let proc = self
+                    .session_proc()
+                    .filter(|p| p.pid == game_pid)
+                    .unwrap_or(ProcId {
+                        pid: game_pid,
+                        start: 0,
+                    });
+                self.actions.apply(proc, &profile);
             }
-            Command::Revert => self.actions.revert_all(),
+            Command::Revert => {
+                if let Some(text) = self.actions.revert_all() {
+                    self.notice("info", text, None, None);
+                }
+            }
             Command::StartWatcher { .. } => self.watcher = true,
             Command::StopWatcher => self.watcher = false,
             Command::PauseThrottling => self.actions.pause(),
@@ -663,6 +709,16 @@ impl Runner {
 
     fn start_capture(&mut self, proc: ProcId) {
         let Ok(lock_guard) = self.capturing.clone().try_lock_owned() else {
+            // This session's previous segment still holds the lock while its
+            // PresentMon and kernel trace shut down: start once it lets go.
+            let ours = self
+                .acc
+                .as_ref()
+                .is_some_and(|a| a.pending.iter().any(|p| !p.is_finished()));
+            if ours {
+                self.wanted = Some(proc);
+                return;
+            }
             self.notice(
                 "info",
                 "Verity is already recording; this session runs without a capture.".into(),
@@ -726,6 +782,7 @@ impl Runner {
     }
 
     fn stop_capture(&mut self, keep: bool) {
+        self.wanted = None;
         let Some(r) = self.running.take() else {
             if !keep {
                 self.acc = None;
@@ -836,10 +893,18 @@ fn scan_library(store: &Mutex<Store>) -> Result<(), String> {
         })
         .collect();
     let r = lock(store)
-        .sync_games(&["steam", "epic", "gog", "xbox"], &new)
+        .sync_games(&["steam", "epic", "gog", "xbox"], &new, &uninstalled)
         .map_err(|e| e.to_string())?;
     tracing::info!(?r, "library scanned");
     Ok(())
+}
+
+/// A game the scan did not find is really uninstalled only when its drive is
+/// there and its exe is not. One on an unplugged drive, or still on disk while
+/// its launcher updates it, keeps its entry and profile.
+fn uninstalled(exe_path: &str) -> bool {
+    let p = Path::new(exe_path);
+    p.ancestors().last().is_some_and(Path::exists) && !p.exists()
 }
 
 /// Public for `games.scan`.
@@ -917,26 +982,27 @@ fn store_session(
     }));
     events.sort_by_key(|e| e.qpc);
     let profile_json = serde_json::to_string(&acc.profile).ok();
-    let id = {
-        let mut s = lock(store);
-        let id = s
-            .insert_session(&NewSession {
-                pid: acc.proc.pid,
-                started_qpc: cap.start_qpc,
-                ended_qpc: cap.end_qpc,
-                qpc_freq: freq,
-                started_utc: &acc.started_utc,
-                summary: &summary,
-                frames: &cap.frames,
-                series: &capture::series(&cap, acc.proc.pid),
-                gaps: &cap.gaps,
-            })
-            .map_err(|e| e.to_string())?;
-        s.link_session(id, game.id, acc.proc.start, profile_json.as_deref())
-            .map_err(|e| e.to_string())?;
-        s.add_events(id, &events).map_err(|e| e.to_string())?;
-        id
-    };
+    let mut s = lock(store);
+    // The game may have been removed from the library during the session.
+    let game_id = game.id.filter(|&id| s.game(id).is_ok());
+    let id = s
+        .insert_session(&NewSession {
+            pid: acc.proc.pid,
+            started_qpc: cap.start_qpc,
+            ended_qpc: cap.end_qpc,
+            qpc_freq: freq,
+            started_utc: &acc.started_utc,
+            summary: &summary,
+            frames: &cap.frames,
+            series: &capture::series(&cap, acc.proc.pid),
+            gaps: &cap.gaps,
+            process_start_filetime: acc.proc.start,
+            game_id,
+            profile_json: profile_json.as_deref(),
+            events: &events,
+        })
+        .map_err(|e| e.to_string())?;
+    drop(s);
     let story = crate::story::for_session(&lock(store), id).ok();
     let mut line = format!(
         "{}: {:.0} FPS average, {:.0} FPS 1% low",
@@ -968,6 +1034,19 @@ mod tests {
             present_mode: 0,
             flags: 0,
         }
+    }
+
+    #[test]
+    fn only_a_missing_exe_on_a_present_drive_is_uninstalled() {
+        let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        assert!(!uninstalled(&format!(r"{sys}\System32\cmd.exe")));
+        assert!(uninstalled(&format!(r"{sys}\no-such-game\game.exe")));
+        let absent = ('D'..='Z')
+            .rev()
+            .map(|d| format!(r"{d}:\"))
+            .find(|root| !Path::new(root).exists())
+            .expect("a free drive letter");
+        assert!(!uninstalled(&format!(r"{absent}Games\game.exe")));
     }
 
     #[test]

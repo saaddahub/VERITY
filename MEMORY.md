@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-11-17 (evening)
+Last updated: 2026-12-01
 
 ## What Verity is
 
@@ -36,6 +36,14 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.1% lows, stutter (hitch) detection, GPU attribution, SQLite sessions, CSV
   export. Real-game check: Forza Horizon 5, 68.0 FPS average / 40.1 1% low,
   matching the owner's in-game counter.
+- **M3 Actions and journal, complete** (2026-11-26, built here because the
+  co-developer's M3 never reached GitHub; owner's call). Seven actions (power
+  mode, efficiency mode, efficiency cores, GPU preference, max refresh, Game
+  Mode, startup items), journal written before every change, crash recovery
+  at service start, exclusion list, restore point before the first lasting
+  change, `verity actions` / `verity journal` CLI, and a Changes screen in the
+  app with "Undo everything" (also in the tray). Session Mode now really
+  applies and undoes its changes. Admin tests: `tools/m3-admin.ps1`.
 - **Desktop app v0** (merged to `main` via PR #1, 2026-11-16): Checkup, Sessions,
   Record, one-prompt service setup. Design "Workshop Inspection Report",
   contract in `.impeccable/surfaces/apps-verity-ui.md`.
@@ -49,16 +57,26 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   (`tools/m4m5-admin.ps1`): planted cause found 20 of 20, decoy not reported,
   panic in 1.8 ms, overhead 0.29% of a 1% budget. Details in
   `docs/notes/STATUS.md`; departures from the spec in `docs/notes/decisions.md`.
+- **M13 Malware Scan, all features built** (2026-12-01): Security screen in
+  the app (which antivirus protects the PC, open Windows Security), Defender
+  quick/full scan and definition update through the service, "Scan a file or
+  folder" run in the app (path never reaches the service), "Scans during
+  play" note from Frame Story. The laptop runs **Bitdefender, so Defender is
+  off** and real scans cannot be tested here; scans are unit-tested only.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
 ## Next (in order)
 
-1. **Merge with the co-developer's M2 and M3** (they were pushing them on
-   2026-11-17 evening). Then: implement `SessionActions` in
-   `apps/verity-service/src/session_mode.rs` with M3's actions (background
-   EcoQoS/CPU sets for new processes, revert at session end), add Frame Story
-   rules D030–D034 to M2's Doctor, and finish the M4/M5 criteria that need them.
+0. **Owner, elevated:** reinstall the service so the new Security methods
+   run (`tools\m3-admin.ps1` reinstalls it from this build), open the Security screen
+   and press "Open Windows Security". M12's manual check is also still open
+   (free space with the suggestions, restore one file).
+   Next milestone: **M10 Process Rules** (`docs/12-process-rules.md`), now that
+   M3 is done; then M11 Network Control. Safety amendments are approved.
+1. **M2 Doctor is still the co-developer's** (not on GitHub). M3 is done
+   here: if they push their own M3, reconcile with `crates/verity-actions`
+   rather than keeping two. Then add Frame Story rules D030–D034 to M2.
 2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
@@ -86,11 +104,12 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-11-17)
+## Last session (2026-12-01)
 
-The owner asked for M4 and M5 while the co-developer builds M2 and M3. Built
-both on branch `m4-m5-session-story` (desktop app first: Games screen, Frame
-Story panel, notices, tray). Probes verified the ETW payloads, Steam library and
-counters on the laptop. The admin tests found one real bug (program-start
-events timed on arrival, up to a second late); fixed and retested. Not merged
-or pushed: wait for the co-developer's M2/M3, then merge and wire M3 actions in.
+Finished M13's features: "Scan a file or folder" (app-side, Tauri dialog
+plugin, Tauri 2.13) and the game-time note. Earlier the same day: built M13's first cut: `verity-sys::wsc` (Security Center via
+`IWSCProductList`), `security.status`, `scan.start`, `scan.status`,
+`signatures.update` in the service, and the Security screen. Found that the
+laptop's antivirus is Bitdefender, so Defender is off and Defender scans are
+not offered here (the spec's "another antivirus" case). Checks pass; the
+service build with these methods is not installed yet (needs admin).

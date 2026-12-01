@@ -68,6 +68,50 @@ Verified on the dev laptop by `apps/verity-cli/tests/record_e2e.rs` (elevated).
 - database calls run inline on the async runtime
 - framegen has no `--gpu-load` yet (`--hitch-on-event` added in M5)
 
+## M3 — Actions and journal: complete (2026-11-26)
+
+Built here (see `docs/notes/decisions.md`). Crates: `verity-actions` (catalog,
+journal protocol, exclusion list, session runner), `verity-core::actions`
+(OS traits and journal types), `verity-sys::actions` / `undocumented` /
+`restore`, `verity-store::journal`, `verity-ipc::agent`.
+
+**Acceptance, all verified on the dev laptop**
+- Each of the 7 actions: a real integration test applies, verifies, reverts
+  and compares with the snapshot, then repeats with drift and gets
+  `superseded` (`cargo test -p verity-actions --test real -- --ignored
+  --test-threads=1`: 10 passed). `sched.background_cpusets` is "not
+  applicable" on this non-hybrid CPU, as designed; `display.max_refresh` was
+  run 60 -> 144 Hz and back.
+- Unit tests against fakes for apply, revert, revert-after-drift, dry-run and
+  failed apply for every action (18 tests).
+- `verity actions plan` prints the exact change and makes none (CLI and
+  `plan_changes_nothing`).
+- Crash between `pending` and `applied`: recovered from the database file
+  (`crash_recovery_from_the_database_file`). Crash after `applied`:
+  `taskkill /f` on the service, restart, power mode and efficiency mode put
+  back and a notice shown (`killed_service_after_apply_is_recovered_at_start`).
+- Exclusion list: a process playing sound, the foreground process and every
+  session-0 process are never eligible (fakes and `exclusions_on_real_processes`).
+- A standard-user CLI is refused `actions.apply power.session_overlay`
+  (error -32005); the power mode stayed Balanced.
+- Restore point: asked before the first persistent change; Windows had
+  already made one that day, so Verity stopped and asked; with `--yes` Game
+  Mode was turned on, and `verity actions revert` turned it back off.
+
+**Desktop app**
+- Changes screen: what is in effect, "Undo everything", Game Mode, refresh
+  rate, startup programs and per-game GPU choice, and a plain history grouped
+  by game session. Verified in the real app: Game Mode turned on from the
+  screen and put back from its history row (registry checked both times).
+- Tray menu: "Undo all Verity changes", works with the window closed.
+- The app reports the foreground app and apps playing sound every 5 s.
+- Games screen no longer says Verity changes nothing.
+
+**Not done**
+- `verity journal list --session` filter, and `journal.changed` notifications.
+- Machine-wide startup items (HKLM).
+- The power mode is not re-applied when the charger is plugged in mid-session.
+
 ## M4 — Session Mode: built, not complete (2026-11-17)
 
 Branch `m4-m5-session-story`. Verified on the dev laptop by
@@ -91,11 +135,16 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Profiles (default and per game), `verity session|games|profile`, Games screen,
   session start/end notices, "Is X a game?" question
 
+**Done with M3 (2026-11-26)**
+- Session actions are real: power mode, efficiency mode for background apps
+  (and efficiency cores on hybrid CPUs), applied when the game becomes active
+  and put back at exit, pause and panic. Verified by `actions_e2e`
+  `session_treats_background_apps_and_puts_them_back`: a background app got
+  efficiency mode at session start, one started mid-session too, the game was
+  untouched, all put back at exit. `taskkill /f` on the service: everything
+  put back at restart.
+
 **Not done**
-- Session actions: the `SessionActions` trait is a no-op until M3 lands, so
-  the criteria "a background process started mid-session receives the
-  throttling treatment and is restored" and "everything reverted" have nothing
-  to act on yet
 - Library spot-check of five games: only three are installed; no Epic games
 - Manual: suspend/resume mid-session, and 15 minutes of a real game with audio,
   voice chat and capture software
@@ -132,3 +181,73 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 **Known shortcuts** (each marked `shortcut:` in code)
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
+
+## M12 — Storage: built, not complete (2026-11-24)
+
+Verified on the dev laptop in the real app and by probes (`tools/probes`
+`storage`, `diskhealth`, `optimize`).
+
+**Works**
+- Storage screen: drive space and drive health on the inspection sheet;
+  junk cleanup with one button (Windows Disk Cleanup handlers and browser
+  caches, sizes measured on open); Recycle Bin, installers and old downloads to the Recycle Bin; folder browser with sizes; largest
+  files; file types; duplicates confirmed by content (SHA-256)
+- Scan in the app under the user's account: C: (1.3 to 1.6 million entries) in
+  14 to 40 s release, 62 s debug build; the remainder shown as "Not visible to
+  your account"
+- Deleting: a test file went to the Recycle Bin and is restorable; Windows,
+  another profile, Downloads itself and `pagefile.sys` refused with reasons
+  (real app); protected-location rules unit-tested
+- `storage.health` (service): Micron 2400 SSD, Healthy, 0% worn (reported as
+  0), 60 °C; `storage.optimize`: ReTrim on C: from the app's button
+- Unit tests: tree totals, hard links, placeholders, junctions, unreadable
+  folders, removal, duplicates by content, suggestions, protected locations,
+  UI helpers (sizes, nested selections, marks)
+
+**Not done**
+- Restore from the Recycle Bin byte for byte: not checked by a test
+- Duplicates on the real drive: only unit-tested (reading every candidate file
+  takes long)
+- Optimize refused during Session Mode: code path only, not run
+- Grep test that no file name reaches the database or logs: by inspection only
+  (the service never receives a path; the app does not log)
+- Manual: the owner frees space with the suggestions and restores one file
+
+**Known shortcuts** (each marked `shortcut:` in code)
+- none in M12; the session list paging limit from the review fixes stands
+
+## M13 — Malware Scan: all features built, not complete (2026-12-01)
+
+Checked on the dev laptop by unit tests, the probe (`tools/probes` `defender`)
+and the browser preview. The service with these methods is not installed yet
+(needs an elevated reinstall).
+
+**Works**
+- Security screen: verdict ("Protected by Bitdefender Antivirus"), every
+  antivirus Security Center knows with on/off and definitions, "Open Windows
+  Security"; when another antivirus is on, no Defender scans are offered and
+  "Periodic scanning" is explained in one line
+- `security.status`: products from `IWSCProductList` (read on this laptop:
+  Bitdefender on, Defender off) plus Defender's own status
+  (`MSFT_MpComputerStatus`); "never" and "unknown" ages handled
+- `scan.start { type: quick | full }` (no path accepted), refused during
+  Session Mode and while a scan runs; `scan.status` with elapsed time, result
+  and threats in Defender's words; `signatures.update`
+- "Scan a file or folder": picked in the app, scanned in the app (the path
+  never reaches the service), refused during a game session; results in the
+  same scan panel
+- "Scans during play": game sessions of the last 30 days in which Frame Story
+  saw a Defender scan, with where to move the maintenance hour
+- Unit tests: status parsing, new-detection matching, scan state, recent scan
+  sessions query, UI wording
+
+**Not done**
+- Every acceptance item that needs Defender active (quick scan result, EICAR,
+  definition update, `Get-MpPreference` before and after): Bitdefender is
+  active on the only test PC
+- `security.status` from the SYSTEM service: read as the user only so far
+- A real custom scan, and whether it needs admin rights (see decisions.md)
+- Manual: the owner opens Windows Security from Verity
+
+**Known shortcuts**
+- none marked in code

@@ -1,0 +1,32 @@
+/* ---------- Security screen ---------- */
+.sec { display: grid; gap: 12px; margin-top: 28px; }
+.sec-facts { font-variant-numeric: tabular-nums; }
+.sec-av, .sec-threat {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr);
+  gap: 16px;
+  align-items: center;
+  padding: 14px 20px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+}
+.sec-av.head, .sec-threat.head { padding-top: 13px; padding-bottom: 11px; }
+.sec-av.head { border-top: 0; }
+.sec-name { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
+.sec-line { display: inline-flex; align-items: center; gap: 8px; text-wrap: pretty; }
+.sec-scan { padding: 16px 20px; border-top: 1px solid var(--rule-soft); font-size: 14px; }
+.sec-scan:first-child { border-top: 0; }
+.sec-note { max-width: 70ch; }
+.sec-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+.sec-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* A running scan breathes; reduced motion keeps the dot still. */
+.sec-pulse { animation: sec-pulse 1.6s ease-in-out infinite; }
+@keyframes sec-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .sec-pulse { animation: none; } }
+
+@container sheet (max-width: 560px) {
+  .sec-av, .sec-threat { grid-template-columns: 1fr 1fr; }
+  .sec-av .sec-name, .sec-threat .sec-name { grid-column: 1 / -1; }
+  .sec-av.head, .sec-threat.head { display: none; }
+}

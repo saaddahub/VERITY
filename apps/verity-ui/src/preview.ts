@@ -2,7 +2,21 @@
 // from real test recordings of the framegen tool on the development laptop.
 // Never used inside the app.
 
-import type { Game, Session, SessionStatus, StoryData, SystemInfo, Trace } from "./api.ts";
+import type {
+  Folder,
+  Game,
+  JunkCategory,
+  Health,
+  ScanSummary,
+  Session,
+  SessionRow,
+  SessionStatus,
+  StorageItem,
+  StoryData,
+  Suggestion,
+  SystemInfo,
+  Trace,
+} from "./api.ts";
 
 const FREQ = 10_000_000;
 
@@ -39,7 +53,7 @@ function groupsFor(trace: Trace) {
   );
 }
 
-const sessions: Session[] = [
+const sessions: Session[] = ([
   {
     id: 5,
     started_utc: "2026-11-14T12:26:13Z",
@@ -60,7 +74,20 @@ const sessions: Session[] = [
       gpu_adapter: "Intel(R) UHD Graphics", capture_gaps: [], overhead_cpu_pct: 0.179, overhead_budget_pct: 0.3,
     },
   },
-];
+] satisfies Omit<Session, "hitches">[]).map((s) => ({
+  ...s,
+  hitches: {
+    count: s.summary.stats.hitch_groups.length,
+    worst_ms: Math.max(0, ...s.summary.stats.hitch_groups.map((g) => g.worst_ms)),
+  },
+}));
+
+/** What `sessions_list` sends: no per-stutter or per-gap lists. */
+function row(s: Session): SessionRow {
+  const { capture_gaps: _gaps, stats, ...summary } = s.summary;
+  const { hitch_groups: _groups, ...listStats } = stats;
+  return { ...s, summary: { ...summary, stats: listStats } };
+}
 
 const system: SystemInfo = {
   windows: { major: 10, build: 26200, ubr: 9974, display_version: "25H2" },
@@ -122,13 +149,194 @@ function storyFor(id: number): StoryData {
   };
 }
 
+/* Storage: the C: drive scan of the development laptop (tools/probes storage).
+   Top-level folder sizes are real; file names below them are samples. */
+const GB = 1024 ** 3;
+const FT_DAY = 864_000_000_000;
+const ftNow = (Date.now() + 11_644_473_600_000) * 10_000;
+const item = (id: number, path: string, bytes: number, o: Partial<StorageItem> = {}): StorageItem => ({
+  id,
+  name: path.split("\\").pop() ?? path,
+  path,
+  is_dir: true,
+  bytes,
+  files: Math.round(bytes / 400_000),
+  newest: ftNow - 2 * FT_DAY,
+  unreadable: false,
+  online_only: false,
+  link: false,
+  deletable: true,
+  ...o,
+});
+const drive = { root: "C:\\", total: 484_569_321_472, free: 109_058_310_144 };
+const scan: ScanSummary = {
+  root: "C:\\",
+  counted: 323_290_000_000,
+  files: 1_335_970,
+  unreadable_folders: 144,
+  drive_total: drive.total,
+  drive_used: drive.total - drive.free,
+  not_visible: drive.total - drive.free - 323_290_000_000,
+  seconds: 14.4,
+  cancelled: false,
+};
+const top: StorageItem[] = [
+  item(1, "C:\\Users", 120.79e9, { deletable: false }),
+  item(2, "C:\\Riot Games", 36.13e9),
+  item(3, "C:\\Windows", 34.6e9, { deletable: false }),
+  item(4, "C:\\Medal", 25.95e9),
+  item(5, "C:\\ProgramData", 20.1e9, { deletable: false }),
+  item(6, "C:\\Program Files", 18.18e9, { deletable: false }),
+  item(7, "C:\\dev", 18.16e9),
+  item(8, "C:\\Program Files (x86)", 17.44e9, { deletable: false }),
+  item(9, "C:\\System Volume Information", 0, { unreadable: true, deletable: false, files: 0 }),
+];
+const largest: StorageItem[] = [
+  item(20, "C:\\Users\\you\\Downloads\\sample-installer.iso", 5.6 * GB, { is_dir: false, files: 1, newest: ftNow - 120 * FT_DAY }),
+  item(21, "C:\\Medal\\Clips\\sample-clip-01.mp4", 3.9 * GB, { is_dir: false, files: 1, newest: ftNow - 40 * FT_DAY }),
+  item(22, "C:\\Medal\\Clips\\sample-clip-02.mp4", 2.2 * GB, { is_dir: false, files: 1, newest: ftNow - 9 * FT_DAY }),
+];
+function folderFor(id: number): Folder {
+  if (id === 0) {
+    const shown = top.reduce((s, i) => s + i.bytes, 0);
+    return {
+      id: 0,
+      path: "C:\\",
+      bytes: scan.counted,
+      files: scan.files,
+      crumbs: [{ id: 0, name: "C:\\" }],
+      items: top,
+      more: { count: 31, bytes: scan.counted - shown },
+    };
+  }
+  const f = top.find((i) => i.id === id) ?? top[0];
+  return {
+    id,
+    path: f.path,
+    bytes: f.bytes,
+    files: f.files,
+    crumbs: [{ id: 0, name: "C:\\" }, { id, name: f.name }],
+    items: [],
+    more: { count: 0, bytes: 0 },
+  };
+}
+const suggestions: Suggestion[] = [
+  {
+    id: "recycle_bin",
+    title: "Recycle Bin",
+    detail: "Deleted items are still taking space. Emptying it cannot be undone.",
+    kind: "empty_recycle_bin",
+    bytes: 3.1 * GB,
+    items: [],
+  },
+  {
+    id: "installers",
+    title: "Installers in Downloads",
+    detail: "Setup files are usually not needed once the app is installed.",
+    kind: "delete",
+    bytes: 5.6 * GB,
+    items: [{ path: "C:\\Users\\you\\Downloads\\sample-installer.iso", bytes: 5.6 * GB, modified: ftNow - 120 * FT_DAY, is_dir: false }],
+  },
+];
+/* Junk sizes are the dev laptop's, from tools/probes cleanup (2026-11-24); browser is a sample. */
+const MB = 1024 ** 2;
+const junkSizes: Record<string, number> = {
+  temp: 1.3 * MB, thumbnails: 164.2 * MB, browser: 412 * MB, internet: 4.4 * MB, shaders: 0.8 * MB,
+  delivery: 16 * MB, error_reports: 0.8 * MB, memory_dumps: 0, minidumps: 0, setup_logs: 0,
+  setup_temp: 0, upgrade_logs: 0.3 * MB, chkdsk: 0, updates: 190 * MB,
+};
+const junkCatalog: JunkCategory[] = [
+  ["temp", "Temporary files", "Files apps left in your temp folder and not used for a week.", "app", true],
+  ["thumbnails", "Thumbnail cache", "Picture previews File Explorer redraws when you next open a folder.", "app", true],
+  ["browser", "Browser caches", "Saved copies of web pages in Chrome, Edge, Brave and Firefox. Close the browser first; open files are skipped. You stay signed in.", "app", true],
+  ["internet", "Temporary internet files", "The older Windows web cache some apps still use.", "app", true],
+  ["shaders", "DirectX shader cache", "Games rebuild these, so the first launch of each game can stutter for a while afterwards.", "app", false],
+  ["delivery", "Delivery Optimization files", "Update pieces Windows keeps to share with other PCs.", "service", true],
+  ["error_reports", "Error reports", "Crash reports already sent to, or never needed by, Microsoft.", "service", true],
+  ["memory_dumps", "Crash memory dumps", "Large files Windows saved after a crash. Only useful to diagnose that crash.", "service", true],
+  ["minidumps", "Crash minidumps", "Small crash records, only useful to diagnose an old crash.", "service", true],
+  ["setup_logs", "Setup logs", "Logs left by Windows setup.", "service", true],
+  ["setup_temp", "Temporary setup files", "Files installers left behind.", "service", true],
+  ["upgrade_logs", "Upgrade logs", "Logs from past Windows upgrades.", "service", true],
+  ["chkdsk", "Old disk-check fragments", "Pieces saved by old disk checks.", "service", true],
+  ["updates", "Windows Update leftovers", "Old versions of updated Windows files. Afterwards, installed updates cannot be uninstalled. Checking can take a few minutes.", "service", false],
+].map(([id, title, detail, runs, preselected]) => ({
+  id: id as string, title: title as string, detail: detail as string,
+  runs: runs as "app" | "service", preselected: preselected as boolean, slow: id === "updates",
+}));
+const health: Health = {
+  disks: [
+    {
+      model: "NVMe Micron_2400_MTFDKBA512QFM",
+      media: "SSD",
+      health: "Healthy",
+      size: 512_110_190_592,
+      wear: null,
+      temperature: null,
+      temperature_max: null,
+      read_errors: null,
+      write_errors: null,
+      power_on_hours: null,
+    },
+  ],
+  volumes: [{ letter: "C", file_system: "NTFS", size: drive.total, free: drive.free }],
+};
+
+/* Changes: a real catalog subset and a journal shaped like one game session
+   plus one change made in the app. Sample data, not this PC. */
+const changeCatalog = [
+  { id: "power.session_overlay", title: "Best performance power mode while you play", scope: "session", executor: "service" },
+  { id: "sched.background_ecoqos", title: "Efficiency mode for background apps", scope: "session", executor: "service" },
+  { id: "gpu.preference", title: "Run a game on the high-performance GPU", scope: "persistent", executor: "agent" },
+  { id: "display.max_refresh", title: "Highest refresh rate for the display", scope: "persistent", executor: "agent" },
+  { id: "gamemode.enable", title: "Turn on Game Mode", scope: "persistent", executor: "agent" },
+  { id: "startup.disable_item", title: "Stop a program starting with Windows", scope: "persistent", executor: "agent" },
+].map((a) => ({ risk: "low", needs_reboot: false, default_enabled: false, what: "", why: "", downside: "", undo: "", ...a }));
+const journalRow = (id: number, txn: string, action_id: string, state: string, params: object, executor = "service") => ({
+  id, txn_id: txn, action_id, scope: executor === "service" ? "session" : "persistent", executor, params,
+  snapshot: {}, owner: "", state, created_utc: "2026-11-26T09:41:00Z", applied_utc: null, reverted_utc: null, error: null,
+});
+const journal = [
+  journalRow(1, "session-1", "power.session_overlay", "reverted", {}),
+  ...["chrome.exe", "Spotify.exe", "OneDrive.exe", "steamwebhelper.exe", "Code.exe"].map((name, i) =>
+    journalRow(2 + i, "session-1", "sched.background_ecoqos", i === 1 ? "superseded" : "reverted", { name })),
+  journalRow(9, "app-1", "gamemode.enable", "applied", {}, "agent"),
+];
+
+// `?security=defender` previews a PC where Defender is the active antivirus.
+const defenderActive = typeof location !== "undefined" && location.search.includes("security=defender");
+const securityStatus = defenderActive
+  ? {
+      products: [{ name: "Microsoft Defender Antivirus", state: "on", up_to_date: true }],
+      can_scan: true,
+      defender: { mode: "Normal", real_time: true, signature_age_days: 0, quick_scan_days: 2, full_scan_days: 41 },
+      game_scans: [],
+    }
+  : {
+      products: [
+        { name: "Bitdefender Antivirus", state: "on", up_to_date: true },
+        { name: "Microsoft Defender Antivirus", state: "off", up_to_date: true },
+      ],
+      can_scan: false,
+      defender: { mode: "Not running", real_time: false, signature_age_days: null, quick_scan_days: null, full_scan_days: null },
+      game_scans: [{ session_id: 4, started_utc: "2026-11-28T21:14:00Z", game: "Forza Horizon 5" }],
+    };
+const scanDone = {
+  state: "done",
+  kind: "quick",
+  elapsed_s: 312,
+  result: 0,
+  error: null,
+  threats: [{ name: "Virus:DOS/EICAR_Test_File", severity: "Severe", status: "Quarantined" }],
+};
+
 export async function preview<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const id = Number(args?.id);
   const answers: Record<string, unknown> = {
     service_status: { state: "running" },
     system_info: system,
-    sessions_list: sessions,
+    sessions_list: sessions.map(row),
     session_get: sessions.find((s) => s.id === id),
     session_trace: traces[id],
     gpu_apps: [
@@ -139,11 +347,52 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     games_list: games,
     games_scan: games,
     story_export: `C:\\Users\\you\\Downloads\\verity-frame-story-${id}.html`,
+    storage_drives: [drive],
+    storage_scan: scan,
+    storage_largest: largest,
+    storage_types: [
+      { group: "Game data", bytes: 61.2e9, files: 18_402 },
+      { group: "System and app data", bytes: 58.7e9, files: 612_330 },
+      { group: "Videos", bytes: 44.9e9, files: 312 },
+      { group: "Programs and installers", bytes: 31.0e9, files: 9_840 },
+      { group: "Other", bytes: 127.5e9, files: 695_086 },
+    ],
+    storage_duplicates: [],
+    storage_suggestions: suggestions,
+    storage_health: health,
+    security_status: securityStatus,
+    scan_path: { result: 0, threats: [], elapsed_s: 3 },
+    scan_status: defenderActive ? scanDone : { state: "idle", kind: null, elapsed_s: null, result: null, error: null, threats: [] },
+    changes_catalog: changeCatalog,
+    changes_list: journal,
+    changes_startup_items: [
+      { name: "Steam", place: "run", enabled: true },
+      { name: "Discord", place: "run", enabled: true },
+      { name: "OneDrive", place: "run", enabled: false },
+      { name: "Ollama.lnk", place: "startup_folder", enabled: true },
+    ],
   };
+  if (cmd === "changes_plan") {
+    const plans: Record<string, unknown> = {
+      "gamemode.enable": { change: null, not_applicable: "Game Mode is already on" },
+      "display.max_refresh": { change: "\\\\.\\DISPLAY1: 60 Hz -> 144 Hz at 1920x1080" },
+    };
+    return (plans[String(args?.id)] ?? { change: "sample change" }) as T;
+  }
+  if (["changes_apply", "changes_revert", "changes_undo_all"].includes(cmd))
+    throw new Error("Not available in the design preview.");
+  if (cmd === "storage_children") return folderFor(id) as T;
+  if (cmd === "storage_junk_catalog") return junkCatalog as T;
+  if (cmd === "storage_junk_measure")
+    return (args?.ids as string[]).map((i) => ({ id: i, bytes: junkSizes[i] ?? 0 })) as T;
+  if (["storage_delete", "storage_empty_recycle_bin", "storage_optimize", "storage_junk_clean"].includes(cmd))
+    throw new Error("Not available in the design preview.");
   if (cmd === "story_get") return storyFor(id) as T;
   if (cmd === "session_enable") enabled = Boolean(args?.on);
   if (cmd === "session_panic") enabled = false;
   if (["session_status", "session_enable", "session_stop", "session_panic"].includes(cmd)) return status() as T;
+  if (["scan_start", "signatures_update", "security_open"].includes(cmd))
+    throw new Error("Not available in the design preview.");
   if (["record", "service_setup", "games_add", "games_remove", "games_answer"].includes(cmd))
     throw new Error("Not available in the design preview.");
   return answers[cmd] as T;

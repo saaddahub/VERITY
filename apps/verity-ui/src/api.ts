@@ -51,10 +51,21 @@ export interface Summary {
   overhead_cpu_pct: number;
   overhead_budget_pct: number;
 }
-export interface Session {
+/** Stutter count and worst frame, carried by list rows and full sessions alike. */
+export interface Hitches {
+  count: number;
+  worst_ms: number;
+}
+/** A `sessions_list` row: the summary without the lists that grow with the session. */
+export interface SessionRow {
   id: number;
   started_utc: string;
   frame_chunks: number;
+  hitches: Hitches;
+  summary: Omit<Summary, "stats" | "capture_gaps"> & { stats: Omit<Summary["stats"], "hitch_groups"> };
+}
+/** One session in full (`session_get`). */
+export interface Session extends SessionRow {
   summary: Summary;
 }
 export interface Trace {
@@ -129,6 +140,147 @@ export interface StoryData {
   events_truncated: boolean;
   qpc_freq: number;
 }
+/* ---------- Storage (docs/14-storage.md) ---------- */
+export interface Drive {
+  root: string;
+  total: number;
+  free: number;
+}
+export interface ScanSummary {
+  root: string;
+  counted: number;
+  files: number;
+  unreadable_folders: number;
+  drive_total: number;
+  drive_used: number;
+  not_visible: number;
+  seconds: number;
+  cancelled: boolean;
+}
+export interface ScanProgress {
+  dirs: number;
+  files: number;
+  bytes: number;
+  done: boolean;
+}
+export interface StorageItem {
+  id: number;
+  name: string;
+  path: string;
+  is_dir: boolean;
+  bytes: number;
+  files: number;
+  /** Newest change inside, FILETIME. */
+  newest: number;
+  unreadable: boolean;
+  online_only: boolean;
+  link: boolean;
+  deletable: boolean;
+}
+export interface Folder {
+  id: number;
+  path: string;
+  bytes: number;
+  files: number;
+  crumbs: { id: number; name: string }[];
+  items: StorageItem[];
+  more: { count: number; bytes: number };
+}
+export interface TypeGroup {
+  group: string;
+  bytes: number;
+  files: number;
+}
+export interface DupGroup {
+  size: number;
+  wasted: number;
+  items: StorageItem[];
+}
+export interface Suggestion {
+  id: string;
+  title: string;
+  detail: string;
+  kind: "delete" | "empty_recycle_bin";
+  bytes: number;
+  items: { path: string; bytes: number; modified: number; is_dir: boolean }[];
+}
+/** One entry of the junk catalog (crates/verity-storage/src/junk.rs). */
+export interface JunkCategory {
+  id: string;
+  title: string;
+  detail: string;
+  runs: "app" | "service";
+  preselected: boolean;
+  /** Measuring takes minutes on some PCs. */
+  slow: boolean;
+}
+export interface JunkResult {
+  id: string;
+  bytes?: number;
+  error?: string;
+}
+export interface DeleteResult {
+  deleted: string[];
+  kept: { path: string; reason: string }[];
+  freed: number;
+}
+export interface Disk {
+  model: string;
+  media: "SSD" | "HDD" | "SCM" | "Unknown";
+  health: "Healthy" | "Warning" | "Unhealthy" | "Unknown";
+  size: number;
+  wear: number | null;
+  temperature: number | null;
+  temperature_max: number | null;
+  read_errors: number | null;
+  write_errors: number | null;
+  power_on_hours: number | null;
+}
+export interface Health {
+  disks: Disk[];
+  volumes: { letter: string; file_system: string; size: number; free: number }[];
+}
+
+/* ---------- Changes (docs/05-actions.md) ---------- */
+export interface ActionInfo {
+  id: string;
+  title: string;
+  scope: "session" | "persistent";
+  executor: "service" | "agent";
+  risk: "low" | "medium";
+  needs_reboot: boolean;
+  default_enabled: boolean;
+  what: string;
+  why: string;
+  downside: string;
+  undo: string;
+}
+export interface JournalRow {
+  id: number;
+  txn_id: string;
+  action_id: string;
+  scope: "session" | "persistent";
+  executor: "service" | "agent";
+  params: unknown;
+  snapshot: unknown;
+  owner: string;
+  state: "pending" | "applied" | "reverted" | "revert_failed" | "superseded";
+  created_utc: string;
+  applied_utc: string | null;
+  reverted_utc: string | null;
+  error: string | null;
+}
+export interface StartupItem {
+  name: string;
+  place: "run" | "startup_folder";
+  enabled: boolean;
+}
+export interface Plan {
+  change: string | null;
+  not_applicable?: string;
+}
+export type ApplyResult = { status: "applied"; id: number } | { status: "needs_consent"; reason: string };
+
 export type ServiceState =
   | { state: "running" }
   | { state: "stopped" }
@@ -153,8 +305,8 @@ export const api = {
   systemInfo: () => invoke<SystemInfo>("system_info"),
   gpuApps: () => invoke<GpuApp[]>("gpu_apps"),
   record: (pid: number, durationS: number | null) =>
-    invoke<Session>("record", { pid, durationS }),
-  sessions: () => invoke<Session[]>("sessions_list"),
+    invoke<{ id: number }>("record", { pid, durationS }),
+  sessions: () => invoke<SessionRow[]>("sessions_list"),
   session: (id: number) => invoke<Session>("session_get", { id }),
   trace: (id: number, chunks: number) => invoke<Trace>("session_trace", { id, chunks }),
   exportCsv: (id: number, chunks: number) => invoke<string>("export_csv", { id, chunks }),
@@ -170,4 +322,106 @@ export const api = {
     invoke<unknown>("games_answer", { exe, answer }),
   story: (id: number) => invoke<StoryData>("story_get", { id }),
   storyExport: (id: number) => invoke<string>("story_export", { id }),
+};
+
+/** Changes: per-user actions run in the app as the user; the journal lives in the service. */
+export const changes = {
+  catalog: () => invoke<ActionInfo[]>("changes_catalog"),
+  list: () => invoke<JournalRow[]>("changes_list"),
+  startupItems: () => invoke<StartupItem[]>("changes_startup_items"),
+  plan: (id: string, params: Record<string, unknown> = {}) => invoke<Plan>("changes_plan", { id, params }),
+  apply: (id: string, params: Record<string, unknown> = {}, proceedWithout = false) =>
+    invoke<ApplyResult>("changes_apply", { id, params, proceedWithout }),
+  revert: (id: number) => invoke<unknown>("changes_revert", { id }),
+  undoAll: () => invoke<unknown>("changes_undo_all"),
+};
+
+export interface AvProduct {
+  name: string;
+  state: "on" | "off" | "snoozed" | "expired" | "unknown";
+  up_to_date: boolean;
+}
+
+export interface SecurityStatus {
+  products: AvProduct[];
+  /** Defender is the active antivirus, so Verity can start its scans. */
+  can_scan: boolean;
+  defender: {
+    mode: string;
+    real_time: boolean;
+    signature_age_days: number | null;
+    quick_scan_days: number | null;
+    full_scan_days: number | null;
+  } | null;
+  /** Game sessions of the last 30 days during which Defender scanned (Frame Story). */
+  game_scans: { session_id: number; started_utc: string; game: string | null }[];
+}
+
+export interface Threat {
+  name: string;
+  severity: string;
+  /** Defender's own word for what it did. */
+  status: string;
+}
+
+export interface ScanStatus {
+  state: "idle" | "running" | "done" | "failed";
+  kind: "quick" | "full" | "custom" | null;
+  /** A custom scan's file or folder name, for display only. */
+  target?: string;
+  elapsed_s: number | null;
+  result: number | null;
+  error: string | null;
+  threats: Threat[];
+}
+
+/** Protection status and Defender scans, through the service (docs/15-malware-scan.md). */
+export const security = {
+  status: () => invoke<SecurityStatus>("security_status"),
+  scan: (kind: "quick" | "full") => invoke<ScanStatus>("scan_start", { kind }),
+  scanStatus: () => invoke<ScanStatus>("scan_status"),
+  updateSignatures: () => invoke<{ result: number }>("signatures_update"),
+  openWindowsSecurity: () => invoke<void>("security_open"),
+  /** Asks the user for a file or folder; null when they cancel. */
+  pick: async (directory: boolean): Promise<string | null> => {
+    if (!inTauri) return directory ? "D:\\Downloads" : "D:\\Downloads\\setup.exe";
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    return open({ directory, multiple: false, title: directory ? "Folder to scan" : "File to scan" });
+  },
+  /** Scans a picked file or folder in the app, never through the service. */
+  scanPath: (path: string) => invoke<CustomScan>("scan_path", { path }),
+};
+
+export interface CustomScan {
+  result: number;
+  threats: Threat[];
+  elapsed_s: number;
+}
+
+/** Listens to a Tauri event; in the browser preview nothing is ever sent. */
+async function listen<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<T>(event, (e) => cb(e.payload));
+}
+
+/** Storage runs in the app under the user's account; only health asks the service. */
+export const storage = {
+  drives: () => invoke<Drive[]>("storage_drives"),
+  scan: (root: string) => invoke<ScanSummary>("storage_scan", { root }),
+  cancel: () => invoke<void>("storage_cancel"),
+  children: (id: number) => invoke<Folder>("storage_children", { id }),
+  largest: () => invoke<StorageItem[]>("storage_largest"),
+  types: () => invoke<TypeGroup[]>("storage_types"),
+  duplicates: () => invoke<DupGroup[]>("storage_duplicates"),
+  suggestions: () => invoke<Suggestion[]>("storage_suggestions"),
+  remove: (paths: string[]) => invoke<DeleteResult>("storage_delete", { paths }),
+  emptyRecycleBin: () => invoke<void>("storage_empty_recycle_bin"),
+  junkCatalog: () => invoke<JunkCategory[]>("storage_junk_catalog"),
+  junkMeasure: (ids: string[]) => invoke<JunkResult[]>("storage_junk_measure", { ids }),
+  junkClean: (ids: string[]) => invoke<JunkResult[]>("storage_junk_clean", { ids }),
+  health: () => invoke<Health>("storage_health"),
+  optimize: (drive: string) => invoke<{ drive: string; result: number }>("storage_optimize", { drive }),
+  onProgress: (cb: (p: ScanProgress) => void) => listen<ScanProgress>("storage-progress", cb),
+  onDupesProgress: (cb: (p: { done: number; total: number }) => void) => listen("storage-dupes-progress", cb),
 };

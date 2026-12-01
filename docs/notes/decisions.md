@@ -2,6 +2,168 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-01 — M13: custom scans run in the app; game-time note points to maintenance settings
+
+**"Scan a file or folder" runs in the app, under the user's account**, through
+the same `MSFT_MpScan.Start` call (`ScanType` 3, `ScanPath`) as the service's
+scans. The Defender code moved from the service into `verity-sys::defender` so
+both share it; the service still builds only quick and full scans and accepts
+no path. The app refuses while a game session runs. The file picker is
+`tauri-plugin-dialog` (Tauri's own), which raised Tauri from 2.12 to 2.13.
+Whether a standard user may start a custom scan is still **(verify)**: it
+cannot be tested while Bitdefender is active. If Windows refuses (access
+denied), Verity says so and points to File Explorer's "Scan with Microsoft
+Defender" instead of adding an admin prompt it could not test.
+
+**The game-time note uses Frame Story's stored `scan` events** (Defender
+Operational log, M5) from the last 30 days, added to `security.status` as
+`game_scans`. The spec said to explain moving the schedule "in Windows
+Security", but Windows Security has no schedule setting: on Windows 10/11
+Defender's regular scan usually runs during Automatic Maintenance, so the note
+points to Control Panel's maintenance time **(verify on a Defender PC)**.
+Verity changes nothing there.
+
+## 2026-12-01 — M13: Security Center through IWSCProductList; first cut without custom scans
+
+**Which antivirus is on comes from the documented `IWSCProductList` API**
+(`verity-sys::wsc`), not from `root\SecurityCenter2`'s `productState`, whose
+bit layout is undocumented. It reports On/Off/Snoozed/Expired and whether
+definitions are up to date. On the dev laptop: Bitdefender on and up to date,
+Microsoft Defender off (`AMRunningMode` "Not running").
+
+**Defender scans cannot run on the dev laptop**, because Bitdefender is the
+active antivirus. The scan path is built from the documentation and tested
+with fakes; the probe (`tools/probes defender scan`) confirmed only that
+`MSFT_MpScan.Start(ScanType)` accepts the argument and fails at Defender
+(WBEM_E_FAILED) while Defender is off. The acceptance items that need a real
+scan (quick scan result, EICAR) wait for a PC where Defender is active.
+
+**Scan progress is elapsed time only.** `MSFT_MpScan.Start` returns when the
+scan ends, so the service runs it on a worker thread and reports "running for
+N min", then the result. No percentage is shown because Defender gives none.
+
+**New detections are found by comparing detections before and after the
+scan** (ThreatID plus Defender's first-detection time as Defender wrote it),
+not by parsing and comparing timestamps. Detection file paths are never read.
+
+**Not in this cut** (spec features left for later): "Scan a file or folder"
+(needs a file picker dependency and a PC with Defender on to test whether it
+needs admin), and the note when a scheduled Defender scan ran during play.
+
+## 2026-11-26 — M3 built by us; agent actions run in the client
+
+The co-developer's M3 had not reached GitHub after 8 days, so the owner chose
+to build it here to unblock M4 ("Build M3 ourselves").
+
+- **Agent actions run in the client process.** The spec has the service call
+  `agent.apply` on the connected agent. Instead the agent (CLI or desktop
+  app) runs per-user actions itself and journals each one in the service
+  first (`journal.record` pending, `journal.mark` applied). Same journal
+  protocol, no service-to-client calls, and the service never writes HKCU.
+  Rows carry the caller's SID, read from its token; only that user can list
+  or change them.
+- **Client identity on the pipe.** The server reads SID and elevation from
+  the client token after the first read. `actions.apply` for service actions
+  needs an elevated client (verified: a standard-user CLI gets error -32005).
+- **Power mode revert on battery waits.** `PowerSetActiveOverlayScheme` sets
+  the mode for the current power source, so reverting while unplugged would
+  write the battery setting. The revert is retried every 30 s and at service
+  start until AC returns.
+- **Background actions need a live agent.** Without the app's foreground and
+  audio reports, Verity cannot honour the exclusion list, so background
+  actions are skipped until reports are fresh (15 s); the app now reports at
+  least every 5 s.
+- **Startup items: current user only** in v1; machine-wide items would need
+  an HKLM write not listed in `05-actions.md`.
+- **Restore point.** `system.restore_point` runs once before the first
+  persistent change. Windows' one-a-day limit is detected by comparing the
+  newest `SystemRestore` sequence number before and after; when none is made
+  the user must confirm (`--yes`, or the app's dialog). Seen on the dev laptop:
+  "skipped", Windows had already made one that day.
+- **Performance.** A session start first took 13.7 s for 118 processes
+  because each target listed all processes again; it lists once now: 88
+  processes in 0.22 s, reverted in 0.08 s (journal on disk).
+- No new external crates. `windows` features added: `Win32_System_LibraryLoader`,
+  `Win32_System_RemoteDesktop`, `Win32_System_Restore`, `Win32_System_Pipes`,
+  `Win32_Media_Audio`.
+
+## 2026-11-24 — One-click junk cleanup, nothing opens Explorer
+
+The owner wants Storage to work like Microsoft PC Manager: detect junk and
+delete it in the app with one click, never sending the user to File Explorer
+or Settings. Asked and decided: Windows' junk through its own Disk Cleanup
+handlers plus the user's own junk, "a mix of both but safe"; junk deleted for
+good after one confirmation, the user's own files still to the Recycle Bin.
+
+- `09-safety.md` §3 amended (owner-approved): permanent deletion of catalog
+  junk; the service clears machine-wide junk only through allowlisted Windows
+  handlers, never by path; no cleaning during a game session.
+- The "Show in File Explorer" links and the "Open Storage Sense" button are
+  gone. The temp-folder suggestion is replaced by the "Temporary Files"
+  handler, which applies Windows' own rules for what is old enough to remove.
+- Dependency added: `windows-core` 0.61 in `verity-sys`, already in the build
+  through `windows`; the `implement` macro for the cleanup progress callback
+  expands to its paths. Without a callback the D3D Shader Cache handler
+  crashed the probe.
+
+## 2026-11-24 — M12 Storage, from the probes
+
+Dev laptop: Windows 11 25H2 build 26200, Micron 2400 NVMe SSD.
+
+- **Scan speed and memory** (`tools/probes` `storage`, release): 1.6 million
+  entries on C: in 14 to 40 s with 12 threads, 171 s single-threaded; about
+  155 MB peak. The tree keeps names in one shared string and children as
+  sibling links to stay that small.
+- **Coverage:** the user's account counts 306 to 323 GB of about 373 GB used;
+  the rest is in places it cannot open. The "within 2%" acceptance criterion
+  could not be tested without admin rights, so it was rewritten: the screen
+  shows the remainder as "Not visible to your account".
+- **Reliability counters** are reached only through each physical disk's
+  association (`ASSOCIATORS OF {disk} WHERE ResultClass =
+  MSFT_StorageReliabilityCounter`); a plain `SELECT` returns no rows even
+  elevated. The laptop's SSD reports temperature (60 °C) but 0 for wear and
+  power-on hours.
+- **Optimize Drives:** `MSFT_Volume.Optimize` with no arguments fails with
+  `WBEM_E_INVALID_PARAMETER`; it needs an operation (`ReTrim` or `Defrag`) and
+  the namespace-relative `__RELPATH`. Verity picks the operation from the drive
+  type (volume, partition `DiskNumber`, physical disk `MediaType`); ReTrim on
+  C: took 2.6 s.
+- **Deleting** goes through `IFileOperation` with Recycle Bin and
+  `FOF_WANTNUKEWARNING`, so Windows' own "delete permanently?" prompt is the
+  second confirmation for items the Recycle Bin cannot take. Verified on the
+  laptop: a test file landed in the Recycle Bin; Windows, another profile,
+  Downloads itself and `pagefile.sys` were refused before any shell call.
+- Dependency added: `sha2` in `verity-storage`, to confirm duplicates by
+  content (already used by `verity-telemetry`).
+
+## 2026-11-23 — Four added milestones (owner request)
+
+The owner asked for Process Lasso-style CPU rules, NetLimiter-style network
+control, a storage cleaner and a malware scan. Researched and specified as
+M10–M13 (`12-process-rules.md` to `15-malware-scan.md`, roadmap section
+"Added milestones").
+
+- **No kernel driver for the network limiter.** NetLimiter's limits and
+  priorities come from its own kernel driver; `09-safety.md` §2 forbids one.
+  M11 uses Windows' Policy-based QoS (upload limits, DSCP tags), the Windows
+  Firewall and Delivery Optimization limits. Download limits for arbitrary apps
+  are not possible without a driver, and the screen says so.
+- **No home-made antivirus.** M13 drives Microsoft Defender through its WMI
+  interface and shows its results; Verity never changes Defender settings.
+- **Storage scans and deletes in the app, not the service**, so a standard user
+  never sees file names through SYSTEM, and the service never writes to a client
+  path. Deletion goes to the Recycle Bin.
+- **Order:** M12 and M13 change no system settings and are built next, beside
+  the co-developer's M2/M3 (exception to "one milestone at a time", by the
+  owner's request). M10 and M11 need M3's action framework and wait for it.
+- **Approved by the owner the same day** and written into `09-safety.md`:
+  Network uses Windows tools only (no driver); deletion goes to the Recycle Bin,
+  with permanent deletion for items it cannot take after a second confirmation;
+  CPU rules may open non-game processes, games get only CPU-set steering and
+  never in strict passive mode, no High/Realtime priority; gateway-only ICMP
+  during a user-started network test; the HKLM writes listed in
+  `13-network.md`. Build order: M12 and M13 now, M10 and M11 after M3.
+
 ## 2026-11-17 — M4 Session Mode and M5 Frame Story
 
 All probes ran on the dev laptop: Windows 11 25H2 build 26200, i5-11400H,

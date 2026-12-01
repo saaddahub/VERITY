@@ -4,9 +4,18 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# Undocumented APIs (CLAUDE.md), each with a runtime check and a fallback.
+default = ["undocumented"]
+undocumented = []
+
 [dependencies]
 verity-core.workspace = true
 tokio.workspace = true
+# Defender status and scan results go over IPC and to the app.
+serde.workspace = true
+# The `implement` macro for the Disk Cleanup progress callback expands to windows_core paths.
+windows-core = "0.61"
 
 [dependencies.windows]
 version = "0.61"
@@ -24,9 +33,22 @@ features = [
     "Win32_System_Performance",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_LegacyWindowsEnvironmentFeatures",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_Power",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Rpc",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_Wmi",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Restore",
+    "Win32_System_SecurityCenter",
+    "Win32_System_Pipes",
+    "Win32_Media_Audio",
 ]

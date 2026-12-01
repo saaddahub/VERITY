@@ -1,17 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Notice, type ServiceState, type Session, type SessionStatus, type SystemInfo } from "./api.ts";
+import { api, type Notice, type ServiceState, type SessionRow, type SessionStatus, type SystemInfo } from "./api.ts";
 import { Icon, Logo, type IconName } from "./ui.tsx";
 import { Checkup } from "./screens/Checkup.tsx";
 import { Sessions } from "./screens/Sessions.tsx";
 import { Record } from "./screens/Record.tsx";
 import { Games } from "./screens/Games.tsx";
+import { Storage } from "./screens/Storage.tsx";
+import { Changes } from "./screens/Changes.tsx";
+import { Security } from "./screens/Security.tsx";
 
-export type Page = { name: "checkup" } | { name: "sessions"; id?: number } | { name: "record" } | { name: "games" };
+export type Page =
+  | { name: "checkup" }
+  | { name: "sessions"; id?: number }
+  | { name: "record" }
+  | { name: "games" }
+  | { name: "storage" }
+  | { name: "changes" }
+  | { name: "security" };
 
 export interface Data {
   service: ServiceState | null;
   info: SystemInfo | null;
-  sessions: Session[] | null;
+  sessions: SessionRow[] | null;
   error: string | null;
   refresh: () => void;
   session: SessionStatus | null;
@@ -40,6 +50,9 @@ export function App() {
       if (name === "sessions") setPageState({ name, id: id ? Number(id) : undefined });
       else if (name === "record") setPageState({ name });
       else if (name === "games") setPageState({ name });
+      else if (name === "storage") setPageState({ name });
+      else if (name === "changes") setPageState({ name });
+      else if (name === "security") setPageState({ name });
       else setPageState({ name: "checkup" });
     };
     read();
@@ -51,7 +64,7 @@ export function App() {
   };
   const [service, setService] = useState<ServiceState | null>(null);
   const [info, setInfo] = useState<SystemInfo | null>(null);
-  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -120,6 +133,9 @@ export function App() {
     { page: "games", label: "Games", icon: "games" },
     { page: "sessions", label: "Sessions", icon: "sessions" },
     { page: "record", label: "Record", icon: "record" },
+    { page: "storage", label: "Storage", icon: "storage" },
+    { page: "security", label: "Security", icon: "security" },
+    { page: "changes", label: "Changes", icon: "changes" },
   ];
   const live = session?.status && session.status.state !== "idle" ? session.status : null;
   const line = service ? serviceLine[service.state] : null;
@@ -165,6 +181,9 @@ export function App() {
           {page.name === "sessions" && <Sessions data={data} selected={page.id} go={setPage} />}
           {page.name === "record" && <Record data={data} go={setPage} />}
           {page.name === "games" && <Games data={data} go={setPage} />}
+          {page.name === "storage" && <Storage data={data} />}
+          {page.name === "changes" && <Changes data={data} />}
+          {page.name === "security" && <Security data={data} />}
         </div>
       </main>
       <Toasts

@@ -4,8 +4,12 @@
 // A GUI app: never open a console window, in debug builds too.
 #![windows_subsystem = "windows"]
 
+mod changes;
+mod storage;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -187,24 +191,39 @@ async fn export_csv(app: tauri::AppHandle, id: i64, chunks: u32) -> Res<String> 
     Ok(path.display().to_string())
 }
 
+/// Why the panic hotkey could not be registered, if it could not.
+static HOTKEY_ERROR: OnceLock<String> = OnceLock::new();
+
+/// A Session Mode status from the service, plus what this app cannot do
+/// (shown with the service's own capability notes).
+async fn status_call(method: &str, params: Value) -> Res<Value> {
+    let mut v = call(method, params).await?;
+    if let (Some(e), Some(caps)) = (HOTKEY_ERROR.get(), v["capabilities"].as_array_mut()) {
+        caps.push(json!(format!(
+            "The panic hotkey Ctrl+Alt+Shift+V is unavailable ({e}). Use Undo now or the tray menu."
+        )));
+    }
+    Ok(v)
+}
+
 #[tauri::command]
 async fn session_status(since: u64) -> Res<Value> {
-    call("session.status", json!({ "since": since })).await
+    status_call("session.status", json!({ "since": since })).await
 }
 
 #[tauri::command]
 async fn session_enable(on: bool) -> Res<Value> {
-    call("session.enable", json!({ "on": on })).await
+    status_call("session.enable", json!({ "on": on })).await
 }
 
 #[tauri::command]
 async fn session_stop() -> Res<Value> {
-    call("session.stop", json!({})).await
+    status_call("session.stop", json!({})).await
 }
 
 #[tauri::command]
 async fn session_panic() -> Res<Value> {
-    call("session.panic", json!({})).await
+    status_call("session.panic", json!({})).await
 }
 
 #[tauri::command]
@@ -231,6 +250,56 @@ async fn games_remove(id: i64) -> Res<Value> {
 #[tauri::command]
 async fn games_answer(exe: String, answer: String) -> Res<Value> {
     call("games.answer", json!({ "exe": exe, "answer": answer })).await
+}
+
+#[tauri::command]
+async fn security_status() -> Res<Value> {
+    call("security.status", Value::Null).await
+}
+
+#[tauri::command]
+async fn scan_start(kind: String) -> Res<Value> {
+    call("scan.start", json!({ "type": kind })).await
+}
+
+#[tauri::command]
+async fn scan_status() -> Res<Value> {
+    call("scan.status", Value::Null).await
+}
+
+#[tauri::command]
+async fn signatures_update() -> Res<Value> {
+    call("signatures.update", Value::Null).await
+}
+
+/// Scans a file or folder the user picked. It runs here, under the user's
+/// account, so the path never goes to the service (docs/15-malware-scan.md).
+#[tauri::command]
+async fn scan_path(path: String) -> Res<Value> {
+    let session = call("session.status", Value::Null).await?;
+    if session["status"]["state"].as_str() != Some("idle") {
+        return Err("Scans wait until your game session ends".into());
+    }
+    let path = PathBuf::from(path);
+    if !path.exists() {
+        return Err("That file or folder is no longer there".into());
+    }
+    let started = std::time::Instant::now();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        verity_sys::defender::scan(verity_sys::defender::Scan::Custom(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(json!({
+        "result": r.result,
+        "threats": r.threats,
+        "elapsed_s": started.elapsed().as_secs(),
+    }))
+}
+
+#[tauri::command]
+fn security_open() -> Res<()> {
+    verity_sys::wsc::open_windows_security().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -261,18 +330,27 @@ fn report_foreground() {
             Ok(rt) => rt,
             Err(_) => return,
         };
-        let mut last = None;
+        let (mut last, mut last_audio) = (None, None);
+        let mut tick = 0u64;
         loop {
+            tick = tick.wrapping_add(1);
             std::thread::sleep(Duration::from_millis(500));
             let now = verity_sys::agent::foreground_pid();
-            if now.is_some() && now != last {
-                if let Some(pid) = now {
-                    if rt
-                        .block_on(call("agent.foreground", json!({ "pid": pid })))
-                        .is_ok()
-                    {
-                        last = now;
-                    }
+            // Audio sessions every 2 s: background actions skip apps playing sound.
+            let audio = if tick.is_multiple_of(4) {
+                verity_sys::agent::audio_pids().ok().map(|mut a| {
+                    a.sort_unstable();
+                    a
+                })
+            } else {
+                last_audio.clone()
+            };
+            let Some(pid) = now else { continue };
+            // A report at least every 5 s tells the service the app is running.
+            if now != last || audio != last_audio || tick.is_multiple_of(10) {
+                let msg = json!({ "pid": pid, "audio": audio });
+                if rt.block_on(call("agent.foreground", msg)).is_ok() {
+                    (last, last_audio) = (now, audio);
                 }
             }
         }
@@ -295,21 +373,28 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::TrayIconBuilder;
     let open = MenuItem::with_id(app, "open", "Open Verity", true, None::<&str>)?;
-    let panic = MenuItem::with_id(
+    let panic_label = if HOTKEY_ERROR.get().is_some() {
+        "Undo session changes now"
+    } else {
+        "Undo session changes now (Ctrl+Alt+Shift+V)"
+    };
+    let panic = MenuItem::with_id(app, "panic", panic_label, true, None::<&str>)?;
+    let undo = MenuItem::with_id(
         app,
-        "panic",
-        "Undo session changes now (Ctrl+Alt+Shift+V)",
+        "undo_all",
+        "Undo all Verity changes",
         true,
         None::<&str>,
     )?;
     let quit = MenuItem::with_id(app, "quit", "Quit Verity", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &panic, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &panic, &undo, &quit])?;
     let mut builder = TrayIconBuilder::with_id("verity")
         .tooltip("Verity")
         .menu(&menu)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "open" => show(app),
             "panic" => panic_now(),
+            "undo_all" => changes::undo_all_now(),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -333,10 +418,13 @@ fn main() {
     let hotkey =
         verity_sys::agent::Hotkey::register(verity_sys::agent::PANIC_VK, Box::new(panic_now));
     if let Err(e) = &hotkey {
-        eprintln!("panic hotkey unavailable: {e}");
+        // Usually another app owns the shortcut; the app says so on its Games screen.
+        let _ = HOTKEY_ERROR.set(e.to_string());
     }
     report_foreground();
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(storage::Storage::default())
         .setup(|app| {
             tray(app)?;
             Ok(())
@@ -350,6 +438,13 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            changes::changes_catalog,
+            changes::changes_list,
+            changes::changes_startup_items,
+            changes::changes_plan,
+            changes::changes_apply,
+            changes::changes_revert,
+            changes::changes_undo_all,
             session_status,
             session_enable,
             session_stop,
@@ -361,6 +456,12 @@ fn main() {
             games_answer,
             story_get,
             story_export,
+            security_status,
+            scan_start,
+            scan_status,
+            signatures_update,
+            scan_path,
+            security_open,
             service_status,
             service_setup,
             system_info,
@@ -369,12 +470,27 @@ fn main() {
             sessions_list,
             session_get,
             session_trace,
-            export_csv
+            export_csv,
+            storage::storage_drives,
+            storage::storage_scan,
+            storage::storage_cancel,
+            storage::storage_children,
+            storage::storage_largest,
+            storage::storage_types,
+            storage::storage_duplicates,
+            storage::storage_suggestions,
+            storage::storage_delete,
+            storage::storage_empty_recycle_bin,
+            storage::storage_junk_catalog,
+            storage::storage_junk_measure,
+            storage::storage_junk_clean,
+            storage::storage_health,
+            storage::storage_optimize
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
             // No console in a GUI app; the message box is the only place to say it.
-            eprintln!("Verity could not start: {e}");
+            let _ = verity_sys::agent::error_box("Verity", &format!("Verity could not start: {e}"));
             std::process::exit(1);
         });
 }
