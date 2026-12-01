@@ -8,7 +8,7 @@ Two sources, combined.
 
 ### Library scan
 
-Run at service start and on demand (`games.scan`). Items marked **(verify)** need checking on the machine.
+Run at service start, every 10 minutes while no game runs, whenever the app opens or a session ends, and on demand (`games.scan`). A game the scan no longer finds is removed once its exe is gone from a drive that is present. Items marked **(verify)** need checking on the machine.
 
 | Source | Where |
 |---|---|
@@ -17,6 +17,7 @@ Run at service start and on demand (`games.scan`). Items marked **(verify)** nee
 | GOG | `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\*` **(verify)** |
 | Xbox / Store | Best effort: `XboxGames` folders on each volume **(verify)**. Otherwise rely on the heuristic. |
 | Riot, Ubisoft Connect, EA app, Battle.net, Rockstar, Amazon Games | Windows' installed-apps list (the documented `...\CurrentVersion\Uninstall` keys): HKLM in both registry views, plus each signed-in user's hive under `HKEY_USERS` (the service is SYSTEM, so HKCU is not the user's). Matched per launcher: Riot by key `Riot Game <product>` (verified on the dev laptop, VALORANT), Ubisoft by key `Uplay Install <id>`, Amazon by `Amazon Game Remover` in the uninstall command, Battle.net, Rockstar and EA by publisher, skipping each launcher's own entry; all but Riot **(verify)**. The folder is `InstallLocation`; the exe is the `DisplayIcon` exe when it lies inside it, else the same pick as Steam (an Unreal `*-Shipping.exe` first). Entries pointing at Steam or Epic are skipped (found above, with their ids). |
+| This PC (no launcher) | Repacks and standalone installs. Candidates: installed-apps entries no launcher rule claimed, then the folders under each fixed drive's `Games`, its top level (system folders skipped) and both Program Files folders. A candidate counts only when its folder holds game files: `UnityPlayer.dll`, `GameAssembly.dll`, `steam_api(64).dll`, `EOSSDK-Win64-Shipping.dll`, `Galaxy(64).dll`, `bink2w64.dll`/`binkw64.dll`/`binkw32.dll`, or Unreal's `Engine\Binaries`. Verified on the dev laptop: 345 entries and every Program Files folder, no false positives, 82 ms with the rest of the scan. |
 | Manual | User adds an exe |
 
 Maintain a name list of launchers and helpers that are never games (Steam client, Epic launcher, web helpers, crash reporters, anti-cheat services).

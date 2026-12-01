@@ -2,6 +2,18 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-01 — Games found without a launcher; the library rescans by itself
+
+Owner report: the library kept uninstalled games (Forza) and missed repacks
+and standalone installs. **Repacks are found by their game files**, not by
+name or publisher: FitGirl-style entries register with no publisher and an
+Inno Setup uninstaller, the same as ordinary apps, so only the folder's
+engine and game-SDK files tell them apart. **The library rescans** every 10
+minutes while idle, when the app opens and after each session; before, it
+scanned only at service start, so installs and uninstalls went unseen.
+Uninstalled games still leave only once their exe is gone (Forza left one
+`ClockSkew.json`, so it goes on the next scan).
+
 ## 2026-12-01 — Performance programme Phase 1: every launcher, no handles to games
 
 Owner direction (2026-12-01): find every installed game, and optimize deeply
