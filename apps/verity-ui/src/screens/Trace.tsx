@@ -11,14 +11,20 @@ export interface Lane {
   events: { qpc: number; ticks: number }[];
 }
 
-const LANE_H = 18;
+/** One event row: its label on a line of its own, then the bar. */
+const LANE_H = 30;
+/** Rows under the plot: the stutter rail joins the event rows when there are any. */
+const rowsFor = (lanes: number) => (lanes ? lanes + 1 : 0);
+
+/** One shared empty list: a fresh `[]` per render would restart the drawing effect on every poll. */
+const NO_LANES: Lane[] = [];
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** Frame time over the recording: the line is min/max per pixel column so a
  *  3-hour session draws as fast as a 30-second one; stutters are amber ticks
  *  on a rail beneath. */
-export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: TraceData; hitches: HitchGroup[]; lanes?: Lane[]; freq?: number }) {
+export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { data: TraceData; hitches: HitchGroup[]; lanes?: Lane[]; freq?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { top, worst } = useMemo(() => yScale(data.ms), [data]);
 
@@ -47,11 +53,13 @@ export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: 
         acc += data.ms[i] ?? 0;
       }
       const total = acc || 1;
-      const left = lanes.length ? 168 : 44;
-      const rail = 22;
-      const lanesH = lanes.length ? lanes.length * LANE_H + 10 : 0;
-      const plotH = h - rail - 18 - lanesH;
+      // Labels sit above their rows, so the plot always keeps the full width.
+      const left = 44;
+      const rows = rowsFor(lanes.length);
+      const bottomH = rows ? rows * LANE_H + 8 : 30;
+      const plotH = h - bottomH - 22;
       const plotW = w - left - 8;
+      const rowY = (i: number) => 8 + plotH + 14 + i * LANE_H;
       // Frames slower than the top are drawn reaching the top edge.
       const y = (ms: number) => 8 + plotH - (Math.min(ms, top) / top) * plotH;
       const x = (ms: number) => left + (ms / total) * plotW;
@@ -100,7 +108,7 @@ export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: 
       g.stroke();
 
       // stutter rail
-      const railY = h - rail + 4 - lanesH;
+      const railY = rows ? rowY(0) + 11 : h - 26;
       g.fillStyle = css("--rule-soft");
       g.fillRect(left, railY + 6, plotW, 1);
       const qpc0 = data.qpc[0];
@@ -114,11 +122,11 @@ export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: 
         }
         return a;
       };
-      if (lanes.length) {
-        g.font = `500 12px ${css("--text")}`;
+      if (rows) {
+        g.font = `600 11px ${css("--text")}`;
         g.fillStyle = css("--ink-2");
         g.textBaseline = "middle";
-        g.fillText("Stutters", 4, railY + 6);
+        g.fillText("Stutters", left, rowY(0) + 5);
       }
       g.fillStyle = css("--look");
       for (const hg of hitches) {
@@ -135,22 +143,20 @@ export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: 
         return x(Math.max(0, t[i] - (Math.max(0, data.qpc[i] - q) / freq) * 1000));
       };
       lanes.forEach((lane, i) => {
-        const ly = h - lanesH + 4 + i * LANE_H;
+        const ly = rowY(i + 1);
         g.fillStyle = css("--rule-soft");
-        g.fillRect(left, ly + LANE_H / 2, plotW, 1);
-        g.font = `500 12px ${css("--text")}`;
+        g.fillRect(left, ly + 18, plotW, 1);
+        g.font = `600 11px ${css("--text")}`;
         g.fillStyle = lane.cause ? css("--ink") : css("--ink-3");
         g.textBaseline = "middle";
-        let label = lane.label;
-        while (g.measureText(label).width > left - 16 && label.length > 4) label = label.slice(0, -2) + "…";
-        g.fillText(label, 4, ly + LANE_H / 2);
+        g.fillText(lane.label, left, ly + 5);
         g.fillStyle = lane.cause ? css("--fix") : css("--ink-3");
         for (const e of lane.events) {
           if (e.qpc < qpc0 || e.qpc > data.qpc[n - 1]) continue;
           const a = qpcX(e.qpc);
           if (a > left + cols) continue;
           const b = e.ticks > 0 ? qpcX(e.qpc + e.ticks) : a;
-          g.fillRect(Math.round(a), ly + 4, Math.max(2, Math.round(b - a)), LANE_H - 8);
+          g.fillRect(Math.round(a), ly + 13, Math.max(2, Math.round(b - a)), 10);
         }
       });
     };
@@ -183,7 +189,7 @@ export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: 
       <canvas
         ref={canvas}
         className="trace-canvas"
-        style={lanes.length ? { height: 300 + lanes.length * LANE_H + 10 } : undefined}
+        style={lanes.length ? { height: 330 + rowsFor(lanes.length) * LANE_H } : undefined}
         role="img"
         aria-label={
           lanes.length
