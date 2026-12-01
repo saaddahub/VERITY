@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
 import { CheckList, GameArt, gameFor, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
-import type { SessionRow, SystemInfo } from "../api.ts";
+import { Trace } from "./Trace.tsx";
+import { api, type HitchGroup, type SessionRow, type SystemInfo, type Trace as TraceData } from "../api.ts";
 
 const tidy = (s: string) => s.replace(/\(R\)|\(TM\)/g, "").replace(/\s+/g, " ").trim();
 const length = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.round(s / 60)} min` : `${s.toFixed(0)} s`);
@@ -38,6 +40,29 @@ function ThisPc({ info }: { info: SystemInfo }) {
   );
 }
 
+/** The last session's frame time, full size beside its verdict. */
+function HeroTrace({ s }: { s: SessionRow }) {
+  const [trace, setTrace] = useState<TraceData | null>(null);
+  const [hitches, setHitches] = useState<HitchGroup[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.trace(s.id, s.frame_chunks).then((t) => live && setTrace(t), () => {});
+    api.session(s.id).then((f) => live && setHitches(f.summary.stats.hitch_groups), () => {});
+    return () => {
+      live = false;
+    };
+  }, [s.id, s.frame_chunks]);
+  return (
+    <section className="hero-trace" aria-labelledby="ht">
+      <h2 id="ht">
+        Frame time
+        <small>ms per frame · stutters in amber</small>
+      </h2>
+      {trace && hitches ? <Trace data={trace} hitches={hitches} /> : <div className="trace-canvas" aria-busy="true" />}
+    </section>
+  );
+}
+
 /** One recording as an art tile: game art, length and FPS badges, the result underneath. */
 export function SessionTile({ s, data, open, current }: { s: SessionRow; data: Data; open: () => void; current?: boolean }) {
   const name = appName(s.summary.exe);
@@ -69,6 +94,15 @@ export function SessionTile({ s, data, open, current }: { s: SessionRow; data: D
   );
 }
 
+/** "3 sessions · 142 FPS last time", or "Not played yet". */
+function playedLine(exePath: string, sessions: SessionRow[]): string {
+  const base = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
+  const mine = sessions.filter((s) => base(s.summary.exe) === base(exePath));
+  if (mine.length === 0) return "Not played yet";
+  const fps = mine[0].summary.stats.frame_count > 0 ? ` · ${mine[0].summary.stats.avg_fps.toFixed(0)} FPS last time` : "";
+  return `${mine.length} ${mine.length === 1 ? "session" : "sessions"}${fps}`;
+}
+
 export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
   if (data.service?.state !== "running") return <ServiceGate data={data} />;
   if (data.error) return <p className="error-text">{data.error}</p>;
@@ -85,14 +119,9 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
   return (
     <>
       {last && v ? (
-        <section className="hero" aria-labelledby="verdict">
+        <section className={`hero${last.summary.stats.frame_count > 0 ? " with-trace" : ""}`} aria-labelledby="verdict">
           <GameArt game={gameFor(last.summary.exe, data.games)} name={lastName} kind="hero" />
           <div className="hero-copy">
-            <div className="hero-meta">
-              <span className="pill">Last session</span>
-              <span className="pill">{when(last.started_utc)}</span>
-              <span className="pill">{length(last.summary.capture_s)}</span>
-            </div>
             <h1 id="verdict">
               {after ? (
                 <>
@@ -126,15 +155,20 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
             ) : (
               <p>{v.detail}</p>
             )}
-            <div className="actions">
-              <button className="btn primary" onClick={() => go({ name: "sessions", id: last.id })}>
-                Open session
-              </button>
-              <button className="btn" onClick={() => go({ name: "record" })}>
-                Record again
-              </button>
+            <div className="hero-foot">
+              <div className="actions">
+                <button className="btn primary" onClick={() => go({ name: "sessions", id: last.id })}>
+                  Open session
+                </button>
+                <button className="btn" onClick={() => go({ name: "record" })}>
+                  Record again
+                </button>
+              </div>
+              <span className="pill">Played {when(last.started_utc)}</span>
+              <span className="pill">{length(last.summary.capture_s)}</span>
             </div>
           </div>
+          {last.summary.stats.frame_count > 0 && <HeroTrace s={last} />}
         </section>
       ) : (
         <section className="hero" aria-labelledby="verdict">
@@ -155,27 +189,6 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
 
       <div className="home-cols">
         <div className="home-main">
-          <section aria-labelledby="games-h">
-            <div className="row-head">
-              <h2 id="games-h">Your games</h2>
-              <button className="link" onClick={() => go({ name: "games" })}>
-                {games.length > 0 ? `All ${games.length}` : "Find games"}
-              </button>
-            </div>
-            {games.length > 0 ? (
-              <div className="covers">
-                {games.map((g) => (
-                  <button key={g.id} className="cover" onClick={() => go({ name: "games" })}>
-                    <GameArt game={g} name={g.name} kind="capsule" />
-                    <span className="name">{g.name}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="hint">No games found yet. Open Games to scan your launchers or add one.</p>
-            )}
-          </section>
-
           <section aria-labelledby="recent-h">
             <div className="row-head">
               <h2 id="recent-h">Recent sessions</h2>
@@ -195,6 +208,28 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
               <p className="hint">Sessions appear here after you play with Session Mode on, or record an app.</p>
             )}
           </section>
+          <section aria-labelledby="games-h">
+            <div className="row-head">
+              <h2 id="games-h">Your games</h2>
+              <button className="link" onClick={() => go({ name: "games" })}>
+                {games.length > 0 ? `All ${games.length}` : "Find games"}
+              </button>
+            </div>
+            {games.length > 0 ? (
+              <div className="covers">
+                {games.map((g) => (
+                  <button key={g.id} className="cover" onClick={() => go({ name: "games" })}>
+                    <GameArt game={g} name={g.name} kind="capsule" />
+                    <span className="name">{g.name}</span>
+                    <span className="sub">{playedLine(g.exe_path, data.sessions ?? [])}</span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="hint">No games found yet. Open Games to scan your launchers or add one.</p>
+            )}
+          </section>
+
         </div>
 
         <aside className="home-side">
