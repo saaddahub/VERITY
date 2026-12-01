@@ -216,7 +216,7 @@ Verified on the dev laptop in the real app and by probes (`tools/probes`
 **Known shortcuts** (each marked `shortcut:` in code)
 - none in M12; the session list paging limit from the review fixes stands
 
-## M13 — Malware Scan: built, not complete (2026-12-01)
+## M13 — Malware Scan: all features built, not complete (2026-12-01)
 
 Checked on the dev laptop by unit tests, the probe (`tools/probes` `defender`)
 and the browser preview. The service with these methods is not installed yet
@@ -233,14 +233,20 @@ and the browser preview. The service with these methods is not installed yet
 - `scan.start { type: quick | full }` (no path accepted), refused during
   Session Mode and while a scan runs; `scan.status` with elapsed time, result
   and threats in Defender's words; `signatures.update`
-- Unit tests: status parsing, new-detection matching, scan state, UI wording
+- "Scan a file or folder": picked in the app, scanned in the app (the path
+  never reaches the service), refused during a game session; results in the
+  same scan panel
+- "Scans during play": game sessions of the last 30 days in which Frame Story
+  saw a Defender scan, with where to move the maintenance hour
+- Unit tests: status parsing, new-detection matching, scan state, recent scan
+  sessions query, UI wording
 
 **Not done**
 - Every acceptance item that needs Defender active (quick scan result, EICAR,
   definition update, `Get-MpPreference` before and after): Bitdefender is
   active on the only test PC
 - `security.status` from the SYSTEM service: read as the user only so far
-- "Scan a file or folder" and the game-time scan note (see decisions.md)
+- A real custom scan, and whether it needs admin rights (see decisions.md)
 - Manual: the owner opens Windows Security from Verity
 
 **Known shortcuts**

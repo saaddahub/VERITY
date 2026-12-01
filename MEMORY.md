@@ -57,12 +57,12 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   (`tools/m4m5-admin.ps1`): planted cause found 20 of 20, decoy not reported,
   panic in 1.8 ms, overhead 0.29% of a 1% budget. Details in
   `docs/notes/STATUS.md`; departures from the spec in `docs/notes/decisions.md`.
-- **M13 Malware Scan, first cut built** (2026-12-01): Security screen in the
-  app (which antivirus protects the PC, open Windows Security), Defender
-  quick/full scan and definition update through the service, refused during
-  Session Mode. The laptop runs **Bitdefender, so Defender is off** and real
-  scans cannot be tested here; the scan path is unit-tested only. Left out:
-  "Scan a file or folder" and the game-time scan note.
+- **M13 Malware Scan, all features built** (2026-12-01): Security screen in
+  the app (which antivirus protects the PC, open Windows Security), Defender
+  quick/full scan and definition update through the service, "Scan a file or
+  folder" run in the app (path never reaches the service), "Scans during
+  play" note from Frame Story. The laptop runs **Bitdefender, so Defender is
+  off** and real scans cannot be tested here; scans are unit-tested only.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
@@ -106,7 +106,8 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 
 ## Last session (2026-12-01)
 
-Built M13 Malware Scan's first cut: `verity-sys::wsc` (Security Center via
+Finished M13's features: "Scan a file or folder" (app-side, Tauri dialog
+plugin, Tauri 2.13) and the game-time note. Earlier the same day: built M13's first cut: `verity-sys::wsc` (Security Center via
 `IWSCProductList`), `security.status`, `scan.start`, `scan.status`,
 `signatures.update` in the service, and the Security screen. Found that the
 laptop's antivirus is Bitdefender, so Defender is off and Defender scans are

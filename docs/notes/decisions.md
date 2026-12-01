@@ -2,6 +2,27 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-01 — M13: custom scans run in the app; game-time note points to maintenance settings
+
+**"Scan a file or folder" runs in the app, under the user's account**, through
+the same `MSFT_MpScan.Start` call (`ScanType` 3, `ScanPath`) as the service's
+scans. The Defender code moved from the service into `verity-sys::defender` so
+both share it; the service still builds only quick and full scans and accepts
+no path. The app refuses while a game session runs. The file picker is
+`tauri-plugin-dialog` (Tauri's own), which raised Tauri from 2.12 to 2.13.
+Whether a standard user may start a custom scan is still **(verify)**: it
+cannot be tested while Bitdefender is active. If Windows refuses (access
+denied), Verity says so and points to File Explorer's "Scan with Microsoft
+Defender" instead of adding an admin prompt it could not test.
+
+**The game-time note uses Frame Story's stored `scan` events** (Defender
+Operational log, M5) from the last 30 days, added to `security.status` as
+`game_scans`. The spec said to explain moving the schedule "in Windows
+Security", but Windows Security has no schedule setting: on Windows 10/11
+Defender's regular scan usually runs during Automatic Maintenance, so the note
+points to Control Panel's maintenance time **(verify on a Defender PC)**.
+Verity changes nothing there.
+
 ## 2026-12-01 — M13: Security Center through IWSCProductList; first cut without custom scans
 
 **Which antivirus is on comes from the documented `IWSCProductList` API**
