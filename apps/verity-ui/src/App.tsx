@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Notice, type ServiceState, type SessionRow, type SessionStatus, type SystemInfo } from "./api.ts";
+import { api, type Game, type Notice, type ServiceState, type SessionRow, type SessionStatus, type SystemInfo } from "./api.ts";
 import { Icon, Logo, type IconName } from "./ui.tsx";
 import { Checkup } from "./screens/Checkup.tsx";
 import { Sessions } from "./screens/Sessions.tsx";
@@ -22,6 +22,8 @@ export interface Data {
   service: ServiceState | null;
   info: SystemInfo | null;
   sessions: SessionRow[] | null;
+  /** The game library, so sessions can show their game's art. */
+  games: Game[] | null;
   error: string | null;
   refresh: () => void;
   session: SessionStatus | null;
@@ -65,6 +67,7 @@ export function App() {
   const [service, setService] = useState<ServiceState | null>(null);
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
+  const [games, setGames] = useState<Game[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -72,9 +75,10 @@ export function App() {
     setService(status);
     if (status.state !== "running") return;
     try {
-      const [i, s] = await Promise.all([api.systemInfo(), api.sessions()]);
+      const [i, s, g] = await Promise.all([api.systemInfo(), api.sessions(), api.games()]);
       setInfo(i);
       setSessions(s);
+      setGames(g);
       setError(null);
     } catch (e) {
       setError(String(e));
@@ -125,11 +129,11 @@ export function App() {
   const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
   const data: Data = {
-    service, info, sessions, error, refresh,
+    service, info, sessions, games, error, refresh,
     session, refreshSession: () => void pollSession(), asks, answerAsk,
   };
   const nav: { page: Page["name"]; label: string; icon: IconName }[] = [
-    { page: "checkup", label: "Checkup", icon: "checkup" },
+    { page: "checkup", label: "Home", icon: "home" },
     { page: "games", label: "Games", icon: "games" },
     { page: "sessions", label: "Sessions", icon: "sessions" },
     { page: "record", label: "Record", icon: "record" },
@@ -145,7 +149,6 @@ export function App() {
       <nav className="rail" aria-label="Main">
         <div className="brand">
           <Logo />
-          <span>Verity</span>
         </div>
         {nav.map((n) => (
           <button
@@ -156,25 +159,13 @@ export function App() {
             onClick={() => setPage({ name: n.page } as Page)}
           >
             <Icon name={n.icon} />
-            <span>{n.label}</span>
+            <span className="tip" aria-hidden="true">
+              {n.label}
+            </span>
           </button>
         ))}
-        <div className="svc" role="status" aria-live="polite">
-          <b>
-            <span className={`dot ${line?.dot ?? ""}`} />
-            <span className="svc-label">{line?.label ?? "Checking service…"}</span>
-          </b>
-          <span className="meta-line">
-            {live
-              ? `${live.state === "active" ? "Recording" : "Starting"} ${live.game.name}`
-              : session
-                ? `Session Mode ${session.status.enabled ? "on" : "off"}`
-                : api.isPreview
-                  ? "Design preview data"
-                  : "v0.1.0"}
-          </span>
-        </div>
       </nav>
+      <StatusBar service={service} line={line} session={session} live={live} refreshSession={() => void pollSession()} />
       <main className="work">
         <div className="work-inner">
           {page.name === "checkup" && <Checkup data={data} go={setPage} />}
@@ -195,6 +186,79 @@ export function App() {
         }}
       />
     </div>
+  );
+}
+
+type Live = Extract<SessionStatus["status"], { state: "arming" | "active" }>;
+
+/** The always-visible status strip: what Session Mode is doing, its switch,
+ *  the panic undo with its hotkey, and the service. */
+function StatusBar({
+  service,
+  line,
+  session,
+  live,
+  refreshSession,
+}: {
+  service: ServiceState | null;
+  line: { dot: string; label: string } | null;
+  session: SessionStatus | null;
+  live: Live | null;
+  refreshSession: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const enabled = session?.status.enabled ?? false;
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+      refreshSession();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const ready = service?.state === "running" && session !== null;
+  return (
+    <header className="topbar" aria-label="Status">
+      <span className={`chip${live ? " live" : ""}`} role="status" aria-live="polite">
+        {live ? <span className="dot rec" /> : <Icon name="games" />}
+        {live ? (
+          <span>
+            {live.state === "active" ? "Recording" : "Starting"} <b>{live.game.name}</b>
+          </span>
+        ) : enabled ? (
+          "Waiting for a game"
+        ) : (
+          "Not watching for games"
+        )}
+      </span>
+      <button
+        className="chip"
+        role="switch"
+        aria-checked={enabled}
+        disabled={!ready || busy}
+        onClick={() => void run(() => api.sessionEnable(!enabled))}
+      >
+        <span className={`toggle${enabled ? " on" : ""}`} aria-hidden="true" />
+        Session Mode
+      </button>
+      <button
+        className="chip danger"
+        disabled={!ready || busy}
+        onClick={() => void run(() => api.sessionPanic())}
+        title="Ends any session, puts back every change and turns Session Mode off"
+      >
+        <Icon name="undo" />
+        Undo all
+        <span className="kbd">Ctrl Alt Shift V</span>
+      </button>
+      <span className="grow" />
+      <span className="chip" role="status">
+        <span className={`dot ${line?.dot ?? ""}`} />
+        {line?.label ?? "Checking service…"}
+        {api.isPreview && <span className="kbd">Preview data</span>}
+      </span>
+    </header>
   );
 }
 

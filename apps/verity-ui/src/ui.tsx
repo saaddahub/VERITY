@@ -1,15 +1,16 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate, stagger } from "animejs";
-import type { Mark } from "./api.ts";
+import { api, type ArtKind, type Game, type Mark } from "./api.ts";
 import { markLabel, type Check } from "./checks.ts";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Icons are authored SVG in one 1.5px stroke. */
-export type IconName = "checkup" | "sessions" | "record" | "games" | "storage" | "changes" | "security" | "refresh" | "download" | "stop" | "undo" | "close";
+export type IconName = "home" | "checkup" | "sessions" | "record" | "games" | "storage" | "changes" | "security" | "refresh" | "download" | "stop" | "undo" | "close";
 
 export function Icon({ name }: { name: IconName }) {
   const p = {
+    home: "M3.5 9.5 10 4l6.5 5.5M5.5 8v7.5a1 1 0 0 0 1 1h2.5v-4.5h2v4.5h2.5a1 1 0 0 0 1-1V8",
     checkup: "M4 5h12M4 10h12M4 15h7M14 14l2 2 3-4",
     sessions: "M4 5h13M4 10h13M4 15h13",
     record: "M10 4a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM10 8a2 2 0 1 0 0 4a2 2 0 1 0 0-4z",
@@ -30,16 +31,72 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
+/** Verity's mark: a checked V on a violet tile. */
 export function Logo() {
   return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-      {[0, 1, 2].map((r) =>
-        [0, 1, 2].map((c) => {
-          const lit = (r === 0 && c === 0) || (r === 2 && c === 0) ? "#3fb27f" : r === 1 && c === 1 ? "#e8a33d" : "#262b33";
-          return <rect key={`${r}${c}`} x={c * 7.5} y={r * 7.5} width="6" height="6" rx="1.5" fill={lit} />;
-        }),
-      )}
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-label="Verity" role="img">
+      <rect width="30" height="30" rx="9" fill="#8b7dff" />
+      <path d="M8.5 10.5 15 21l6.5-10.5" fill="none" stroke="#0d0b1f" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+/** The library game a session belongs to, matched by exe file name. */
+export function gameFor(exe: string, games: Game[] | null): Game | null {
+  const base = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
+  const want = base(exe);
+  return games?.find((g) => base(g.exe_path) === want) ?? null;
+}
+
+const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+/** A game's art: Steam's cached image when there is one, otherwise a drawn
+ *  tile in a colour derived from the name, so every game still has a face. */
+export function GameArt({ game, name, kind }: { game?: Game | null; name: string; kind: ArtKind }) {
+  const appid = game?.source === "steam" ? game.launcher_id : null;
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUrl(null);
+    if (appid) void api.coverArt(appid, kind).then((u) => live && setUrl(u));
+    return () => {
+      live = false;
+    };
+  }, [appid, kind]);
+  if (url) {
+    return (
+      <div className="art">
+        <img src={url} alt="" />
+      </div>
+    );
+  }
+  const h = hue(name);
+  return (
+    <div
+      className="art drawn"
+      aria-hidden="true"
+      style={{ background: `radial-gradient(120% 90% at 85% 10%, hsl(${h} 72% 46%), hsl(${(h + 30) % 360} 60% 16%) 70%)` }}
+    >
+      <span>{name}</span>
+    </div>
+  );
+}
+
+/** Checks as a short list with a state dot, for side columns. */
+export function CheckList({ rows }: { rows: Check[] }) {
+  return (
+    <ul className="clist">
+      {rows.map((r) => (
+        <li key={r.system}>
+          <span className={`dot ${r.mark === "none" ? "" : r.mark}`} role="img" aria-label={markLabel[r.mark]} />
+          <b>
+            {r.system}
+            <span>{r.reading}</span>
+          </b>
+          <p>{r.note}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 
