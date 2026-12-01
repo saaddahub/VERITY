@@ -103,6 +103,9 @@ export function Logo() {
   );
 }
 
+/** Only Steam keeps cover art on this PC; other games get a compact row, never an empty poster. */
+export const hasArt = (g: Game) => g.source === "steam";
+
 /** The library game a session belongs to, matched by exe file name. */
 export function gameFor(exe: string, games: Game[] | null): Game | null {
   const base = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();

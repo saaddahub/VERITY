@@ -168,3 +168,5 @@ kbd {
 .gcompact .src { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gcompact .gremove { top: 50%; right: 8px; transform: translateY(-50%); }
 .gcompact li:hover .gremove { opacity: 1; }
+.gcompact.slim { margin-top: 12px; }
+.gcompact.slim li { padding-right: 8px; }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
-import { CheckList, FrameThumb, GameArt, gameFor, when } from "../ui.tsx";
+import { CheckList, FrameThumb, GameArt, gameFor, hasArt, initials, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Trace } from "./Trace.tsx";
 import { api, type HitchGroup, type SessionRow, type SystemInfo, type Trace as TraceData } from "../api.ts";
@@ -94,12 +94,12 @@ export function SessionTile({ s, data, open, current }: { s: SessionRow; data: D
   );
 }
 
-/** "3 sessions · 142 FPS last time", or "Not played yet". */
+/** "3 sessions · 142 FPS" (the last one), or "Not played yet". */
 function playedLine(exePath: string, sessions: SessionRow[]): string {
   const base = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
   const mine = sessions.filter((s) => base(s.summary.exe) === base(exePath));
   if (mine.length === 0) return "Not played yet";
-  const fps = mine[0].summary.stats.frame_count > 0 ? ` · ${mine[0].summary.stats.avg_fps.toFixed(0)} FPS last time` : "";
+  const fps = mine[0].summary.stats.frame_count > 0 ? ` · ${mine[0].summary.stats.avg_fps.toFixed(0)} FPS` : "";
   return `${mine.length} ${mine.length === 1 ? "session" : "sessions"}${fps}`;
 }
 
@@ -215,9 +215,9 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
                 {games.length > 0 ? `All ${games.length}` : "Find games"}
               </button>
             </div>
-            {games.length > 0 ? (
+            {games.some(hasArt) && (
               <div className="covers">
-                {games.map((g) => (
+                {games.filter(hasArt).map((g) => (
                   <button key={g.id} className="cover" onClick={() => go({ name: "games" })}>
                     <GameArt game={g} name={g.name} kind="capsule" />
                     <span className="name">{g.name}</span>
@@ -225,7 +225,25 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
                   </button>
                 ))}
               </div>
-            ) : (
+            )}
+            {games.some((g) => !hasArt(g)) && (
+              <ul className="gcompact slim" aria-label="Games without cover art">
+                {games
+                  .filter((g) => !hasArt(g))
+                  .map((g) => (
+                    <li key={g.id}>
+                      <span className="mono" aria-hidden="true">
+                        {initials(g.name)}
+                      </span>
+                      <span className="who">
+                        <span className="name">{g.name}</span>
+                        <span className="src">{playedLine(g.exe_path, data.sessions ?? [])}</span>
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {games.length === 0 && (
               <p className="hint">No games found yet. Open Games to scan your launchers or add one.</p>
             )}
           </section>

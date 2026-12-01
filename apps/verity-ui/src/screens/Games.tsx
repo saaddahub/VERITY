@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Game, type Notice } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
-import { GameArt, Icon, initials } from "../ui.tsx";
+import { GameArt, hasArt, Icon, initials } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
 const sourceName: Record<Game["source"], string> = {
@@ -19,8 +19,6 @@ const sourceName: Record<Game["source"], string> = {
 };
 
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-/** Only Steam keeps cover art on this PC; other games get a compact row. */
-const hasArt = (g: Game) => g.source === "steam";
 
 export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
   const [games, setGames] = useState<Game[] | null>(null);
