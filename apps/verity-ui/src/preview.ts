@@ -101,8 +101,9 @@ const system: SystemInfo = {
   power_scheme: { guid: "6fecc5ae-f350-48a5-b669-b472cb895ccf", name: "Turbo" },
 };
 
-// The three games the library scan found on the development laptop, plus framegen.
+// Games the library scan found on the development laptop, plus framegen.
 const games: Game[] = [
+  { id: 5, name: "VALORANT", exe_path: "C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe", source: "riot", launcher_id: "valorant.live" },
   { id: 3, name: "BOMBANANA! Demo", exe_path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\BOMBANANA! Demo\\BOMBANANA.exe", source: "steam", launcher_id: "4747510" },
   { id: 4, name: "framegen", exe_path: "C:\\dev\\verity\\target\\debug\\framegen.exe", source: "manual", launcher_id: null },
   { id: 1, name: "Forza Horizon 5", exe_path: "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ForzaHorizon5\\ForzaHorizon5.exe", source: "steam", launcher_id: "1551360" },

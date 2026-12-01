@@ -9,6 +9,12 @@ const sourceName: Record<Game["source"], string> = {
   epic: "Epic Games",
   gog: "GOG",
   xbox: "Xbox app",
+  ea: "EA app",
+  ubisoft: "Ubisoft Connect",
+  battlenet: "Battle.net",
+  riot: "Riot Games",
+  rockstar: "Rockstar Games",
+  amazon: "Amazon Games",
   manual: "Added by you",
 };
 

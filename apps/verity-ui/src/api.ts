@@ -102,7 +102,18 @@ export interface Game {
   id: number;
   name: string;
   exe_path: string;
-  source: "steam" | "epic" | "gog" | "xbox" | "manual";
+  source:
+    | "steam"
+    | "epic"
+    | "gog"
+    | "xbox"
+    | "ea"
+    | "ubisoft"
+    | "battlenet"
+    | "riot"
+    | "rockstar"
+    | "amazon"
+    | "manual";
   launcher_id: string | null;
 }
 export interface Cause {
