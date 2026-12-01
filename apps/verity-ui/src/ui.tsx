@@ -48,10 +48,17 @@ export function gameFor(exe: string, games: Game[] | null): Game | null {
   return games?.find((g) => base(g.exe_path) === want) ?? null;
 }
 
-const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+/** "BOMBANANA! Demo" → "BD", "VALORANT" → "V". */
+export const initials = (name: string) =>
+  name
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
 
-/** A game's art: Steam's cached image when there is one, otherwise a drawn
- *  tile in a colour derived from the name, so every game still has a face. */
+/** A game's art: Steam's cached image when there is one, otherwise a plain
+ *  graphite tile with the game's initials, so colour only ever comes from real art. */
 export function GameArt({ game, name, kind }: { game?: Game | null; name: string; kind: ArtKind }) {
   const appid = game?.source === "steam" ? game.launcher_id : null;
   const [url, setUrl] = useState<string | null>(null);
@@ -70,14 +77,9 @@ export function GameArt({ game, name, kind }: { game?: Game | null; name: string
       </div>
     );
   }
-  const h = hue(name);
   return (
-    <div
-      className="art drawn"
-      aria-hidden="true"
-      style={{ background: `radial-gradient(120% 90% at 85% 10%, hsl(${h} 72% 46%), hsl(${(h + 30) % 360} 60% 16%) 70%)` }}
-    >
-      <span>{name}</span>
+    <div className="art drawn" aria-hidden="true">
+      <span>{initials(name)}</span>
     </div>
   );
 }
