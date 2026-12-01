@@ -303,6 +303,31 @@ const journal = [
   journalRow(9, "app-1", "gamemode.enable", "applied", {}, "agent"),
 ];
 
+// `?security=defender` previews a PC where Defender is the active antivirus.
+const defenderActive = typeof location !== "undefined" && location.search.includes("security=defender");
+const securityStatus = defenderActive
+  ? {
+      products: [{ name: "Microsoft Defender Antivirus", state: "on", up_to_date: true }],
+      can_scan: true,
+      defender: { mode: "Normal", real_time: true, signature_age_days: 0, quick_scan_days: 2, full_scan_days: 41 },
+    }
+  : {
+      products: [
+        { name: "Bitdefender Antivirus", state: "on", up_to_date: true },
+        { name: "Microsoft Defender Antivirus", state: "off", up_to_date: true },
+      ],
+      can_scan: false,
+      defender: { mode: "Not running", real_time: false, signature_age_days: null, quick_scan_days: null, full_scan_days: null },
+    };
+const scanDone = {
+  state: "done",
+  kind: "quick",
+  elapsed_s: 312,
+  result: 0,
+  error: null,
+  threats: [{ name: "Virus:DOS/EICAR_Test_File", severity: "Severe", status: "Quarantined" }],
+};
+
 export async function preview<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const id = Number(args?.id);
@@ -333,6 +358,8 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
     storage_duplicates: [],
     storage_suggestions: suggestions,
     storage_health: health,
+    security_status: securityStatus,
+    scan_status: defenderActive ? scanDone : { state: "idle", kind: null, elapsed_s: null, result: null, error: null, threats: [] },
     changes_catalog: changeCatalog,
     changes_list: journal,
     changes_startup_items: [
@@ -361,6 +388,8 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
   if (cmd === "session_enable") enabled = Boolean(args?.on);
   if (cmd === "session_panic") enabled = false;
   if (["session_status", "session_enable", "session_stop", "session_panic"].includes(cmd)) return status() as T;
+  if (["scan_start", "signatures_update", "security_open"].includes(cmd))
+    throw new Error("Not available in the design preview.");
   if (["record", "service_setup", "games_add", "games_remove", "games_answer"].includes(cmd))
     throw new Error("Not available in the design preview.");
   return answers[cmd] as T;

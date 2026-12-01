@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-11-26
+Last updated: 2026-12-01
 
 ## What Verity is
 
@@ -57,16 +57,23 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   (`tools/m4m5-admin.ps1`): planted cause found 20 of 20, decoy not reported,
   panic in 1.8 ms, overhead 0.29% of a 1% budget. Details in
   `docs/notes/STATUS.md`; departures from the spec in `docs/notes/decisions.md`.
+- **M13 Malware Scan, first cut built** (2026-12-01): Security screen in the
+  app (which antivirus protects the PC, open Windows Security), Defender
+  quick/full scan and definition update through the service, refused during
+  Session Mode. The laptop runs **Bitdefender, so Defender is off** and real
+  scans cannot be tested here; the scan path is unit-tested only. Left out:
+  "Scan a file or folder" and the game-time scan note.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
 ## Next (in order)
 
-0. **M12 Storage is built** (2026-11-24, see `docs/notes/STATUS.md`): owner's
-   manual check left (free space with the suggestions, restore one file). Next:
-   **M13 Malware Scan** (`docs/15-malware-scan.md`), reusing the WMI wrapper in
-   `verity-sys::wmi`. M10 Process Rules and M11 Network Control wait for M3.
-   Safety amendments for all four are approved in `docs/09-safety.md`.
+0. **Owner, elevated:** reinstall the service so the new Security methods
+   run (`tools\m3-admin.ps1` reinstalls it from this build), open the Security screen
+   and press "Open Windows Security". M12's manual check is also still open
+   (free space with the suggestions, restore one file).
+   Next milestone: **M10 Process Rules** (`docs/12-process-rules.md`), now that
+   M3 is done; then M11 Network Control. Safety amendments are approved.
 1. **M2 Doctor is still the co-developer's** (not on GitHub). M3 is done
    here: if they push their own M3, reconcile with `crates/verity-actions`
    rather than keeping two. Then add Frame Story rules D030–D034 to M2.
@@ -97,14 +104,11 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-11-23 to 24)
+## Last session (2026-12-01)
 
-Code review of the whole codebase: 10 findings fixed (oversized IPC replies,
-relaunch capture, kernel event growth, library sync deleting profiles, manual
-start identity, and smaller ones); chart axis fix. The owner asked for Process
-Lasso, NetLimiter, storage and antivirus features: researched and specified as
-M10 to M13 with owner-approved safety amendments (no kernel driver; Recycle
-Bin plus confirmed permanent delete; CPU rules on non-game apps). Built M12
-Storage end to end and checked it in the real app. Then, at the owner's request, Storage became PC Manager-style: one-click junk cleanup (Windows Disk Cleanup handlers in the service, user caches in the app), nothing opens Explorer or Settings. The owner's M4/M5 branch
-was merged to `main` as PR #2; later commits on `m4-m5-session-story` are not
-pushed yet.
+Built M13 Malware Scan's first cut: `verity-sys::wsc` (Security Center via
+`IWSCProductList`), `security.status`, `scan.start`, `scan.status`,
+`signatures.update` in the service, and the Security screen. Found that the
+laptop's antivirus is Bitdefender, so Defender is off and Defender scans are
+not offered here (the spec's "another antivirus" case). Checks pass; the
+service build with these methods is not installed yet (needs admin).

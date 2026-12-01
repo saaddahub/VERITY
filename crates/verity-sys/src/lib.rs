@@ -20,6 +20,7 @@ pub mod story_sampler;
 mod system;
 pub mod undocumented;
 pub mod wmi;
+pub mod wsc;
 
 pub use system::{displays, WinSystemInfo};
 

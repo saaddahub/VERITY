@@ -3,7 +3,7 @@
 //! and runs `MSFT_Volume.Optimize` with ReTrim for an SSD, Defrag for an HDD.
 //! Needs admin: `cargo run -p verity-probes --bin optimize -- C`
 
-use verity_sys::wmi::Wmi;
+use verity_sys::wmi::{Value, Wmi};
 
 const NS: &str = r"ROOT\Microsoft\Windows\Storage";
 
@@ -46,7 +46,7 @@ fn main() {
     println!("disk {disk:?} media {media:?}");
     let arg = if media == Some(3) { "Defrag" } else { "ReTrim" };
     let t = std::time::Instant::now();
-    let r = w.call("MSFT_Volume", &rel, "Optimize", &[(arg, true)]);
+    let r = w.call("MSFT_Volume", &rel, "Optimize", &[(arg, Value::Bool(true))]);
     println!(
         "Optimize({arg}) -> {r:?} in {:.1} s",
         t.elapsed().as_secs_f64()

@@ -2,6 +2,7 @@
 
 mod actions;
 mod methods;
+mod security;
 mod session_mode;
 mod storage;
 mod story;

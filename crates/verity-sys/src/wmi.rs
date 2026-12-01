@@ -162,15 +162,15 @@ impl Wmi {
         Ok(out)
     }
 
-    /// Calls `method` of `class` on the object at `path` (its `__RELPATH`) with
-    /// boolean arguments, and returns its `ReturnValue`. Arguments not given keep
-    /// the method's defaults.
+    /// Calls `method` of `class` on the object at `path` (its `__RELPATH`, or
+    /// the class name for a static method) and returns its `ReturnValue`.
+    /// Arguments not given keep the method's defaults; `Value::Null` is not sent.
     pub fn call(
         &self,
         class: &str,
         path: &str,
         method: &str,
-        args: &[(&str, bool)],
+        args: &[(&str, Value)],
     ) -> Result<u64, OsError> {
         let mut cls: Option<IWbemClassObject> = None;
         // SAFETY: `svc` is live; the BSTR outlives the call; `cls` receives the class.
@@ -205,9 +205,17 @@ impl Wmi {
                 // SAFETY: `sig` is the method's input signature class.
                 let inst = unsafe { sig.SpawnInstance(0) }
                     .map_err(hresult("IWbemClassObject::SpawnInstance"))?;
-                for (arg, on) in args {
+                for (arg, value) in args {
+                    let v = match value {
+                        Value::Null => continue,
+                        Value::Bool(b) => VARIANT::from(*b),
+                        Value::Int(i) => VARIANT::from(i32::try_from(*i).map_err(|_| OsError {
+                            api: "IWbemClassObject::Put",
+                            code: 0x8004_1005, // WBEM_E_TYPE_MISMATCH
+                        })?),
+                        Value::Text(t) => VARIANT::from(BSTR::from(t.as_str())),
+                    };
                     let key = wide(arg);
-                    let v = VARIANT::from(*on);
                     // SAFETY: `key` is NUL-terminated; `v` outlives the call; type 0
                     // means the property's declared type.
                     unsafe { inst.Put(PCWSTR(key.as_ptr()), 0, &v, 0) }

@@ -6,7 +6,7 @@ import { markLabel, type Check } from "./checks.ts";
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Icons are authored SVG in one 1.5px stroke. */
-export type IconName = "checkup" | "sessions" | "record" | "games" | "storage" | "changes" | "refresh" | "download" | "stop" | "undo" | "close";
+export type IconName = "checkup" | "sessions" | "record" | "games" | "storage" | "changes" | "security" | "refresh" | "download" | "stop" | "undo" | "close";
 
 export function Icon({ name }: { name: IconName }) {
   const p = {
@@ -21,6 +21,7 @@ export function Icon({ name }: { name: IconName }) {
     undo: "M7.5 6 4 9.5 7.5 13M4.5 9.5h7a4.5 4.5 0 0 1 0 9H9",
     changes: "M4.5 10a5.5 5.5 0 1 0 1.6-3.9M4 4v3h3M10 7v3.25l2.25 1.5",
     close: "M6 6l8 8M14 6l-8 8",
+    security: "M10 3.5l5.5 2v4.25c0 3.4-2.35 5.9-5.5 6.75-3.15-.85-5.5-3.35-5.5-6.75V5.5zM7.75 10l1.6 1.6 2.9-3.1",
   }[name];
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">

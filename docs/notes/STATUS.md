@@ -215,3 +215,33 @@ Verified on the dev laptop in the real app and by probes (`tools/probes`
 
 **Known shortcuts** (each marked `shortcut:` in code)
 - none in M12; the session list paging limit from the review fixes stands
+
+## M13 — Malware Scan: built, not complete (2026-12-01)
+
+Checked on the dev laptop by unit tests, the probe (`tools/probes` `defender`)
+and the browser preview. The service with these methods is not installed yet
+(needs an elevated reinstall).
+
+**Works**
+- Security screen: verdict ("Protected by Bitdefender Antivirus"), every
+  antivirus Security Center knows with on/off and definitions, "Open Windows
+  Security"; when another antivirus is on, no Defender scans are offered and
+  "Periodic scanning" is explained in one line
+- `security.status`: products from `IWSCProductList` (read on this laptop:
+  Bitdefender on, Defender off) plus Defender's own status
+  (`MSFT_MpComputerStatus`); "never" and "unknown" ages handled
+- `scan.start { type: quick | full }` (no path accepted), refused during
+  Session Mode and while a scan runs; `scan.status` with elapsed time, result
+  and threats in Defender's words; `signatures.update`
+- Unit tests: status parsing, new-detection matching, scan state, UI wording
+
+**Not done**
+- Every acceptance item that needs Defender active (quick scan result, EICAR,
+  definition update, `Get-MpPreference` before and after): Bitdefender is
+  active on the only test PC
+- `security.status` from the SYSTEM service: read as the user only so far
+- "Scan a file or folder" and the game-time scan note (see decisions.md)
+- Manual: the owner opens Windows Security from Verity
+
+**Known shortcuts**
+- none marked in code

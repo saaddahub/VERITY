@@ -213,8 +213,13 @@ pub fn optimize(letter: char) -> Result<u64, String> {
         .find(|v| v.letter == letter.to_ascii_uppercase())
         .ok_or_else(|| format!("{letter}: is not a fixed drive on this PC"))?;
     let arg = optimize_arg(media_of(&w, &v.path))?;
-    w.call("MSFT_Volume", &v.path, "Optimize", &[(arg, true)])
-        .map_err(|e| e.to_string())
+    w.call(
+        "MSFT_Volume",
+        &v.path,
+        "Optimize",
+        &[(arg, Value::Bool(true))],
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// The `MediaType` of the physical disk under a volume: volume, then its

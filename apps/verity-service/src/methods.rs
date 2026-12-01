@@ -52,6 +52,14 @@ pub struct Service {
     pub session: Handle,
     /// One maintenance job (Optimize Drives, junk cleanup) at a time.
     maintenance: tokio::sync::Mutex<()>,
+    /// The Defender scan running or last run (docs/15-malware-scan.md).
+    scan: Arc<Mutex<crate::security::ScanState>>,
+}
+
+#[derive(Deserialize)]
+struct ScanParams {
+    #[serde(rename = "type")]
+    kind: crate::security::ScanKind,
 }
 
 #[derive(Deserialize)]
@@ -234,6 +242,7 @@ impl Service {
                 presentmon,
                 session,
                 maintenance: tokio::sync::Mutex::new(()),
+                scan: Arc::default(),
             },
             task,
         )
@@ -470,6 +479,35 @@ impl Service {
             .await
             .map_err(internal)?;
         Ok(Value::Array(results))
+    }
+
+    /// Starts a Defender quick or full scan in the background. The client
+    /// names only the type: no path, no command line.
+    fn scan_start(&self, p: ScanParams) -> Result<Value, RpcError> {
+        if !self.session_idle() {
+            return Err(invalid("Scans wait until no game session is running"));
+        }
+        let mut state = self.scan.lock().map_err(internal)?;
+        if state.running() {
+            return Err(invalid("A scan is already running"));
+        }
+        *state = crate::security::ScanState {
+            kind: Some(p.kind),
+            started: Some(std::time::Instant::now()),
+            ..Default::default()
+        };
+        let out = state.to_json();
+        let shared = Arc::clone(&self.scan);
+        tokio::task::spawn_blocking(move || {
+            let outcome = crate::security::scan(p.kind);
+            if let Err(e) = &outcome {
+                tracing::warn!("Defender scan failed: {e}");
+            }
+            let mut s = shared.lock().unwrap_or_else(|e| e.into_inner());
+            s.finished = Some(std::time::Instant::now());
+            s.outcome = Some(outcome);
+        });
+        Ok(out)
     }
 
     fn story(&self, id: i64) -> Result<crate::story::StoryOut, RpcError> {
@@ -861,6 +899,20 @@ impl Handler for Service {
             "storage.optimize" => self.storage_optimize(params(p)?).await,
             "junk.measure" => self.junk(params(p)?, false).await,
             "junk.clean" => self.junk(params(p)?, true).await,
+
+            "security.status" => tokio::task::spawn_blocking(crate::security::status)
+                .await
+                .map_err(internal)?
+                .map_err(internal),
+            "scan.start" => self.scan_start(params(p)?),
+            "scan.status" => Ok(self.scan.lock().map_err(internal)?.to_json()),
+            "signatures.update" => {
+                let code = tokio::task::spawn_blocking(crate::security::update_signatures)
+                    .await
+                    .map_err(internal)?
+                    .map_err(invalid)?;
+                Ok(json!({ "result": code }))
+            }
 
             "story.get" => {
                 let p: IdParams = params(p)?;

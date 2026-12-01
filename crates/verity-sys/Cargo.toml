@@ -46,6 +46,7 @@ features = [
     "Win32_System_LibraryLoader",
     "Win32_System_RemoteDesktop",
     "Win32_System_Restore",
+    "Win32_System_SecurityCenter",
     "Win32_System_Pipes",
     "Win32_Media_Audio",
 ]

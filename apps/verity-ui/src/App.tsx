@@ -7,6 +7,7 @@ import { Record } from "./screens/Record.tsx";
 import { Games } from "./screens/Games.tsx";
 import { Storage } from "./screens/Storage.tsx";
 import { Changes } from "./screens/Changes.tsx";
+import { Security } from "./screens/Security.tsx";
 
 export type Page =
   | { name: "checkup" }
@@ -14,7 +15,8 @@ export type Page =
   | { name: "record" }
   | { name: "games" }
   | { name: "storage" }
-  | { name: "changes" };
+  | { name: "changes" }
+  | { name: "security" };
 
 export interface Data {
   service: ServiceState | null;
@@ -50,6 +52,7 @@ export function App() {
       else if (name === "games") setPageState({ name });
       else if (name === "storage") setPageState({ name });
       else if (name === "changes") setPageState({ name });
+      else if (name === "security") setPageState({ name });
       else setPageState({ name: "checkup" });
     };
     read();
@@ -131,6 +134,7 @@ export function App() {
     { page: "sessions", label: "Sessions", icon: "sessions" },
     { page: "record", label: "Record", icon: "record" },
     { page: "storage", label: "Storage", icon: "storage" },
+    { page: "security", label: "Security", icon: "security" },
     { page: "changes", label: "Changes", icon: "changes" },
   ];
   const live = session?.status && session.status.state !== "idle" ? session.status : null;
@@ -179,6 +183,7 @@ export function App() {
           {page.name === "games" && <Games data={data} go={setPage} />}
           {page.name === "storage" && <Storage data={data} />}
           {page.name === "changes" && <Changes data={data} />}
+          {page.name === "security" && <Security data={data} />}
         </div>
       </main>
       <Toasts

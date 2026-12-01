@@ -336,6 +336,50 @@ export const changes = {
   undoAll: () => invoke<unknown>("changes_undo_all"),
 };
 
+export interface AvProduct {
+  name: string;
+  state: "on" | "off" | "snoozed" | "expired" | "unknown";
+  up_to_date: boolean;
+}
+
+export interface SecurityStatus {
+  products: AvProduct[];
+  /** Defender is the active antivirus, so Verity can start its scans. */
+  can_scan: boolean;
+  defender: {
+    mode: string;
+    real_time: boolean;
+    signature_age_days: number | null;
+    quick_scan_days: number | null;
+    full_scan_days: number | null;
+  } | null;
+}
+
+export interface Threat {
+  name: string;
+  severity: string;
+  /** Defender's own word for what it did. */
+  status: string;
+}
+
+export interface ScanStatus {
+  state: "idle" | "running" | "done" | "failed";
+  kind: "quick" | "full" | null;
+  elapsed_s: number | null;
+  result: number | null;
+  error: string | null;
+  threats: Threat[];
+}
+
+/** Protection status and Defender scans, through the service (docs/15-malware-scan.md). */
+export const security = {
+  status: () => invoke<SecurityStatus>("security_status"),
+  scan: (kind: "quick" | "full") => invoke<ScanStatus>("scan_start", { kind }),
+  scanStatus: () => invoke<ScanStatus>("scan_status"),
+  updateSignatures: () => invoke<{ result: number }>("signatures_update"),
+  openWindowsSecurity: () => invoke<void>("security_open"),
+};
+
 /** Listens to a Tauri event; in the browser preview nothing is ever sent. */
 async function listen<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
   if (!inTauri) return () => {};

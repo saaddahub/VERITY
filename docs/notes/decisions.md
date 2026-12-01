@@ -2,6 +2,33 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-01 — M13: Security Center through IWSCProductList; first cut without custom scans
+
+**Which antivirus is on comes from the documented `IWSCProductList` API**
+(`verity-sys::wsc`), not from `root\SecurityCenter2`'s `productState`, whose
+bit layout is undocumented. It reports On/Off/Snoozed/Expired and whether
+definitions are up to date. On the dev laptop: Bitdefender on and up to date,
+Microsoft Defender off (`AMRunningMode` "Not running").
+
+**Defender scans cannot run on the dev laptop**, because Bitdefender is the
+active antivirus. The scan path is built from the documentation and tested
+with fakes; the probe (`tools/probes defender scan`) confirmed only that
+`MSFT_MpScan.Start(ScanType)` accepts the argument and fails at Defender
+(WBEM_E_FAILED) while Defender is off. The acceptance items that need a real
+scan (quick scan result, EICAR) wait for a PC where Defender is active.
+
+**Scan progress is elapsed time only.** `MSFT_MpScan.Start` returns when the
+scan ends, so the service runs it on a worker thread and reports "running for
+N min", then the result. No percentage is shown because Defender gives none.
+
+**New detections are found by comparing detections before and after the
+scan** (ThreatID plus Defender's first-detection time as Defender wrote it),
+not by parsing and comparing timestamps. Detection file paths are never read.
+
+**Not in this cut** (spec features left for later): "Scan a file or folder"
+(needs a file picker dependency and a PC with Defender on to test whether it
+needs admin), and the note when a scheduled Defender scan ran during play.
+
 ## 2026-11-26 — M3 built by us; agent actions run in the client
 
 The co-developer's M3 had not reached GitHub after 8 days, so the owner chose

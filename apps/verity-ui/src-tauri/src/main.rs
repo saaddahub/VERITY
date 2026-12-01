@@ -253,6 +253,31 @@ async fn games_answer(exe: String, answer: String) -> Res<Value> {
 }
 
 #[tauri::command]
+async fn security_status() -> Res<Value> {
+    call("security.status", Value::Null).await
+}
+
+#[tauri::command]
+async fn scan_start(kind: String) -> Res<Value> {
+    call("scan.start", json!({ "type": kind })).await
+}
+
+#[tauri::command]
+async fn scan_status() -> Res<Value> {
+    call("scan.status", Value::Null).await
+}
+
+#[tauri::command]
+async fn signatures_update() -> Res<Value> {
+    call("signatures.update", Value::Null).await
+}
+
+#[tauri::command]
+fn security_open() -> Res<()> {
+    verity_sys::wsc::open_windows_security().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn story_get(id: i64) -> Res<Value> {
     call("story.get", json!({ "id": id })).await
 }
@@ -405,6 +430,11 @@ fn main() {
             games_answer,
             story_get,
             story_export,
+            security_status,
+            scan_start,
+            scan_status,
+            signatures_update,
+            security_open,
             service_status,
             service_setup,
             system_info,
