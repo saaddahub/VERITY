@@ -13,29 +13,51 @@ pub enum Source {
     Epic,
     Gog,
     Xbox,
+    Ea,
+    Ubisoft,
+    Battlenet,
+    Riot,
+    Rockstar,
+    Amazon,
     Manual,
 }
 
 impl Source {
+    /// Every source the library scan finds by itself (all but manual adds).
+    pub const SCANNED: [Source; 10] = [
+        Source::Steam,
+        Source::Epic,
+        Source::Gog,
+        Source::Xbox,
+        Source::Ea,
+        Source::Ubisoft,
+        Source::Battlenet,
+        Source::Riot,
+        Source::Rockstar,
+        Source::Amazon,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Source::Steam => "steam",
             Source::Epic => "epic",
             Source::Gog => "gog",
             Source::Xbox => "xbox",
+            Source::Ea => "ea",
+            Source::Ubisoft => "ubisoft",
+            Source::Battlenet => "battlenet",
+            Source::Riot => "riot",
+            Source::Rockstar => "rockstar",
+            Source::Amazon => "amazon",
             Source::Manual => "manual",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "steam" => Source::Steam,
-            "epic" => Source::Epic,
-            "gog" => Source::Gog,
-            "xbox" => Source::Xbox,
-            "manual" => Source::Manual,
-            _ => return None,
-        })
+        Self::SCANNED
+            .into_iter()
+            .chain([Source::Manual])
+            .find(|v| v.as_str() == s)
     }
 }
 
@@ -77,6 +99,20 @@ pub struct Roots {
     pub gog: Vec<GogEntry>,
     /// Root of each fixed volume, e.g. `C:\`.
     pub volumes: Vec<PathBuf>,
+    /// Windows' installed-apps list, machine and signed-in users.
+    pub installed: Vec<InstalledApp>,
+}
+
+/// One entry of Windows' installed-apps list (an uninstall registry key).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InstalledApp {
+    /// The key's own name, e.g. `Riot Game valorant.live`.
+    pub key: String,
+    pub name: String,
+    pub publisher: String,
+    pub location: String,
+    pub icon: String,
+    pub uninstall: String,
 }
 
 /// How deep the main-exe search goes; Unreal games keep theirs at
@@ -108,6 +144,7 @@ pub fn scan(fs: &dyn LibraryFs, roots: &Roots) -> Vec<LibraryGame> {
     for v in &roots.volumes {
         out.extend(scan_xbox(fs, &v.join("XboxGames")));
     }
+    out.extend(scan_installed(fs, &roots.installed));
     // The same exe found twice (say a Steam copy registered by hand) keeps the first.
     let mut seen = std::collections::HashSet::new();
     out.retain(|g| seen.insert(g.exe_path.to_string_lossy().to_lowercase()));
@@ -245,6 +282,72 @@ fn scan_xbox(fs: &dyn LibraryFs, root: &Path) -> Vec<LibraryGame> {
         .collect()
 }
 
+/// Which launcher installed an app, from its installed-apps entry; None for
+/// anything else. Riot's rule is verified on the dev laptop; the others are
+/// **(verify)** on a machine with that launcher (docs/notes/decisions.md).
+fn launcher_of(app: &InstalledApp) -> Option<(Source, Option<String>)> {
+    let has = |hay: &str, needle: &str| hay.to_lowercase().contains(needle);
+    // Steam and Epic games are found from their own files, with their ids.
+    if has(&app.uninstall, "steam://") || has(&app.uninstall, "com.epicgames.launcher://") {
+        return None;
+    }
+    if let Some(id) = app.key.strip_prefix("Riot Game ") {
+        // The Riot Client itself registers as `Riot Game Riot_Client.`.
+        return (!id.starts_with("Riot_Client")).then(|| (Source::Riot, Some(id.to_string())));
+    }
+    if let Some(id) = app.key.strip_prefix("Uplay Install ") {
+        return Some((Source::Ubisoft, Some(id.to_string())));
+    }
+    if has(&app.uninstall, "amazon game remover") {
+        return Some((Source::Amazon, None));
+    }
+    let publisher = app.publisher.trim();
+    let name = app.name.to_lowercase();
+    let source = if publisher.eq_ignore_ascii_case("Blizzard Entertainment") {
+        (name != "battle.net").then_some(Source::Battlenet)
+    } else if publisher.eq_ignore_ascii_case("Rockstar Games") {
+        (!name.contains("launcher") && !name.contains("social club")).then_some(Source::Rockstar)
+    } else if has(publisher, "electronic arts") {
+        (name != "ea app" && name != "origin").then_some(Source::Ea)
+    } else {
+        None
+    };
+    source.map(|s| (s, None))
+}
+
+fn scan_installed(fs: &dyn LibraryFs, apps: &[InstalledApp]) -> Vec<LibraryGame> {
+    apps.iter()
+        .filter_map(|app| {
+            let (source, launcher_id) = launcher_of(app)?;
+            // Riot writes forward slashes; kernel image paths use backslashes.
+            let location = app.location.trim().trim_matches('"').replace('/', "\\");
+            if location.is_empty() {
+                return None;
+            }
+            let root = PathBuf::from(location);
+            let exes = fs.exes(&root, EXE_DEPTH);
+            // The icon is often the game's own exe: `"C:\Game\game.exe",0`.
+            let icon = app
+                .icon
+                .split(',')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"');
+            let listed = Some(PathBuf::from(icon.replace('/', "\\")))
+                .filter(|p| file_lower(p).ends_with(".exe"))
+                .filter(|p| inside(&root, p) && eligible(&root, p) && fs.is_file(p));
+            let exe = prefer_shipping(&root, &exes, listed)?;
+            Some(LibraryGame {
+                name: app.name.trim().to_string(),
+                exe_path: exe,
+                source,
+                launcher_id,
+            })
+        })
+        .collect()
+}
+
 /// A launcher-listed exe is often a small bootstrapper that starts the real
 /// Unreal `*-Shipping.exe`; the process that renders is the one to match.
 fn prefer_shipping(
@@ -261,7 +364,7 @@ fn prefer_shipping(
 }
 
 /// Names that are never the game itself: crash handlers, installers, helpers.
-const NOT_MAIN: [&str; 17] = [
+const NOT_MAIN: [&str; 18] = [
     "crash",
     "redist",
     "setup",
@@ -279,6 +382,8 @@ const NOT_MAIN: [&str; 17] = [
     "subprocess",
     "dotnet",
     "protocolselector",
+    // League of Legends' lobby; the game itself is `Game\League of Legends.exe`.
+    "leagueclient",
 ];
 
 /// Folders that only hold redistributables and support tools.
@@ -324,6 +429,12 @@ pub fn pick_main_exe(root: &Path, exes: &[(PathBuf, u64)]) -> Option<PathBuf> {
         .filter(|(p, _)| eligible(root, p))
         .max_by_key(|(_, size)| *size)
         .map(|(p, _)| p.clone())
+}
+
+/// Whether `p` is under `root`, ignoring case as Windows does.
+fn inside(root: &Path, p: &Path) -> bool {
+    let root = root.to_string_lossy().trim_end_matches('\\').to_lowercase() + "\\";
+    p.to_string_lossy().to_lowercase().starts_with(&root)
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
@@ -727,6 +838,182 @@ mod tests {
                 "\"AppState\" { \"appid\"",
             );
         assert!(scan(&broken, &roots).is_empty());
+    }
+
+    fn app(
+        key: &str,
+        name: &str,
+        publisher: &str,
+        location: &str,
+        uninstall: &str,
+    ) -> InstalledApp {
+        InstalledApp {
+            key: key.into(),
+            name: name.into(),
+            publisher: publisher.into(),
+            location: location.into(),
+            uninstall: uninstall.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn installed_apps_find_every_launcher_and_skip_the_rest() {
+        let riot =
+            r#""C:\Riot Games\Riot Client\RiotClientServices.exe" --uninstall-product=valorant"#;
+        let installed = vec![
+            // Copied from the dev laptop (2026-12-01).
+            app(
+                "Riot Game valorant.live",
+                "VALORANT",
+                "Riot Games, Inc",
+                "C:/Riot Games/VALORANT/live",
+                riot,
+            ),
+            app(
+                "Riot Game Riot_Client.",
+                "Riot Client ",
+                "Riot Games, Inc",
+                "C:/Riot Games/Riot Client",
+                riot,
+            ),
+            // Stale entry: its folder is gone, as League's is on the dev laptop.
+            app(
+                "Riot Game league_of_legends.live",
+                "League of Legends",
+                "Riot Games, Inc",
+                "C:/Riot Games/League of Legends",
+                riot,
+            ),
+            app(
+                "Uplay Install 635",
+                "Anno",
+                "Ubisoft",
+                r"D:\Ubisoft\Anno",
+                "",
+            ),
+            app(
+                "AmazonGames/Quake",
+                "Quake",
+                "",
+                r"D:\Amazon\Quake",
+                r#""C:\Amazon\Amazon Game Remover.exe" -m Game"#,
+            ),
+            app(
+                "Diablo IV",
+                "Diablo IV",
+                "Blizzard Entertainment",
+                r"D:\Diablo IV",
+                "",
+            ),
+            app(
+                "Battle.net",
+                "Battle.net",
+                "Blizzard Entertainment",
+                r"C:\Battle.net",
+                "",
+            ),
+            app(
+                "{gta}",
+                "Grand Theft Auto V",
+                "Rockstar Games",
+                r"D:\GTAV",
+                "",
+            ),
+            app(
+                "Rockstar Games Launcher",
+                "Rockstar Games Launcher",
+                "Rockstar Games",
+                r"C:\RGL",
+                "",
+            ),
+            app(
+                "{fc}",
+                "EA SPORTS FC 25",
+                "Electronic Arts",
+                r"D:\EA\FC25",
+                "",
+            ),
+            app("EA app", "EA app", "Electronic Arts", r"C:\EA app", ""),
+            app(
+                "Steam App 271590",
+                "Grand Theft Auto V",
+                "Rockstar Games",
+                r"D:\Steam\GTAV",
+                "steam://uninstall/271590",
+            ),
+            app(
+                "Notepad++",
+                "Notepad++",
+                "Notepad++ Team",
+                r"C:\Notepad++",
+                "",
+            ),
+            app("Uplay Install 1", "No folder", "Ubisoft", "", ""),
+        ];
+        let fs = FakeFs::default()
+            .exe(r"C:\Riot Games\VALORANT\live\VALORANT.exe", 200)
+            .exe(r"C:\Riot Games\VALORANT\live\ShooterGame\Binaries\Win64\VALORANT-Win64-Shipping.exe", 240_000)
+            .exe(r"C:\Riot Games\VALORANT\live\Engine\Binaries\Win64\CrashReportClient.exe", 25_000)
+            .exe(r"C:\Riot Games\Riot Client\RiotClientServices.exe", 9_000)
+            .exe(r"D:\Ubisoft\Anno\Anno.exe", 500)
+            .exe(r"D:\Amazon\Quake\Quake.exe", 500)
+            .exe(r"D:\Diablo IV\Diablo IV.exe", 500)
+            .exe(r"C:\Battle.net\Battle.net.exe", 500)
+            .exe(r"D:\GTAV\GTA5.exe", 500)
+            .exe(r"D:\GTAV\PlayGTAV.exe", 900)
+            .exe(r"C:\RGL\Launcher.exe", 500)
+            .exe(r"D:\EA\FC25\FC25.exe", 500)
+            .exe(r"C:\EA app\EADesktop.exe", 500)
+            .exe(r"D:\Steam\GTAV\GTA5.exe", 500)
+            .exe(r"C:\Notepad++\notepad++.exe", 500);
+        let mut gta = installed[7].clone();
+        // The icon names the real game exe, beating the bigger bootstrapper.
+        gta.icon = r#""d:\gtav\GTA5.exe",0"#.into();
+        let mut installed = installed;
+        installed[7] = gta;
+        let roots = Roots {
+            installed,
+            ..Default::default()
+        };
+        let mut got: Vec<(String, String, Source, Option<String>)> = scan(&fs, &roots)
+            .into_iter()
+            .map(|g| (g.name, file_lower(&g.exe_path), g.source, g.launcher_id))
+            .collect();
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        let want = |n: &str, e: &str, s, id: Option<&str>| {
+            (n.to_string(), e.to_string(), s, id.map(str::to_string))
+        };
+        assert_eq!(
+            got,
+            vec![
+                want("Anno", "anno.exe", Source::Ubisoft, Some("635")),
+                want("Diablo IV", "diablo iv.exe", Source::Battlenet, None),
+                want("EA SPORTS FC 25", "fc25.exe", Source::Ea, None),
+                want("Grand Theft Auto V", "gta5.exe", Source::Rockstar, None),
+                want("Quake", "quake.exe", Source::Amazon, None),
+                want(
+                    "VALORANT",
+                    "valorant-win64-shipping.exe",
+                    Source::Riot,
+                    Some("valorant.live")
+                ),
+            ]
+        );
+        // Riot's forward slashes become backslashes, to match kernel image paths.
+        let valorant = scan(&fs, &roots)
+            .into_iter()
+            .find(|g| g.name == "VALORANT")
+            .unwrap();
+        assert!(!valorant.exe_path.to_string_lossy().contains('/'));
+    }
+
+    #[test]
+    fn every_source_round_trips() {
+        for s in Source::SCANNED.into_iter().chain([Source::Manual]) {
+            assert_eq!(Source::parse(s.as_str()), Some(s));
+        }
+        assert_eq!(Source::parse("origin"), None);
     }
 
     #[test]

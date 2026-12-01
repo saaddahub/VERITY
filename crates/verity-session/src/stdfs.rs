@@ -98,5 +98,16 @@ pub fn real_roots() -> crate::library::Roots {
             })
             .collect(),
         volumes: verity_sys::games::fixed_volumes(),
+        installed: verity_sys::games::uninstall_entries()
+            .into_iter()
+            .map(|e| crate::library::InstalledApp {
+                key: e.key,
+                name: e.name,
+                publisher: e.publisher,
+                location: e.install_location,
+                icon: e.display_icon,
+                uninstall: e.uninstall_string,
+            })
+            .collect(),
     }
 }
