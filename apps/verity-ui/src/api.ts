@@ -113,6 +113,7 @@ export interface Game {
     | "riot"
     | "rockstar"
     | "amazon"
+    | "pc"
     | "manual";
   launcher_id: string | null;
 }

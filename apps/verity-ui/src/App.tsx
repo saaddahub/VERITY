@@ -75,7 +75,8 @@ export function App() {
     setService(status);
     if (status.state !== "running") return;
     try {
-      const [i, s, g] = await Promise.all([api.systemInfo(), api.sessions(), api.games()]);
+      // A fresh scan, not the stored list: games installed or removed since show up now.
+      const [i, s, g] = await Promise.all([api.systemInfo(), api.sessions(), api.gamesScan()]);
       setInfo(i);
       setSessions(s);
       setGames(g);

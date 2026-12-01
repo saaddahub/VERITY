@@ -15,6 +15,7 @@ const sourceName: Record<Game["source"], string> = {
   riot: "Riot Games",
   rockstar: "Rockstar Games",
   amazon: "Amazon Games",
+  pc: "Found on this PC",
   manual: "Added by you",
 };
 
@@ -27,7 +28,7 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
   const [path, setPath] = useState("");
 
   useEffect(() => {
-    if (data.service?.state === "running") api.games().then(setGames, (e) => setMessage({ text: String(e), error: true }));
+    if (data.service?.state === "running") api.gamesScan().then(setGames, (e) => setMessage({ text: String(e), error: true }));
   }, [data.service?.state]);
 
   if (data.service?.state !== "running") return <ServiceGate data={data} />;
@@ -157,7 +158,8 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
         {games?.length === 0 && (
           <p className="hint">
             No games found yet. Verity looks in Steam, Epic Games, GOG, Xbox app, EA app, Ubisoft Connect, Battle.net,
-            Riot, Rockstar and Amazon Games. Add one by its program file below.
+            Riot, Rockstar and Amazon Games, and for game folders anywhere on this PC (repacks and standalone installs
+            included). Add one by its program file below.
           </p>
         )}
         {games && games.some(hasArt) && (
