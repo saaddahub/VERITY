@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
-import { GameArt, gameFor, Icon, Readings, Sheet, when } from "../ui.tsx";
+import { CheckList, GameArt, gameFor, Icon, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Headline } from "./Headline.tsx";
 import { Trace, type Lane } from "./Trace.tsx";
@@ -112,22 +112,53 @@ function Detail({ session, data }: { session: SessionRow; data: Data }) {
   };
 
   return (
-    <div style={{ display: "grid", gap: 24 }}>
+    <div className="session-detail">
       <section className="hero short" aria-labelledby="sv">
         <GameArt game={gameFor(s.exe, data.games)} name={appName(s.exe)} kind="hero" />
         <div className="hero-copy">
-          <div className="hero-meta">
-            <span className="pill">Recording #{session.id}</span>
-            <span className="pill">{when(session.started_utc)}</span>
-            <span className="pill">{s.capture_s.toFixed(1)} s</span>
-            <span className="pill">first {s.warmup_excluded_s.toFixed(0)} s left out</span>
-          </div>
           <Headline id="sv" v={verdict(session)} />
-          <div className="actions">
-            <button className="btn" onClick={exportCsv} disabled={exporting}>
-              <Icon name="download" />
-              {exporting ? "Saving…" : "Export CSV"}
-            </button>
+          {st.frame_count > 0 && (
+            <div className="hero-stats">
+              <div>
+                <b>
+                  {st.avg_fps.toFixed(1)}
+                  <small>FPS</small>
+                </b>
+                <span>Average</span>
+              </div>
+              <div>
+                <b>
+                  {st.low_1pct_fps.toFixed(1)}
+                  <small>FPS</small>
+                </b>
+                <span>Slowest 1%</span>
+              </div>
+              <div>
+                <b>
+                  {st.low_01pct_fps.toFixed(1)}
+                  <small>FPS</small>
+                </b>
+                <span>Slowest 0.1%</span>
+              </div>
+              <div>
+                <b>
+                  {session.hitches.count}
+                  {session.hitches.count > 0 && <small>{st.hitch_rate_per_min.toFixed(1)}/min</small>}
+                </b>
+                <span>Stutters</span>
+              </div>
+            </div>
+          )}
+          <div className="hero-foot">
+            <div className="actions">
+              <button className="btn" onClick={exportCsv} disabled={exporting}>
+                <Icon name="download" />
+                {exporting ? "Saving…" : "Export CSV"}
+              </button>
+            </div>
+            <span className="pill">{when(session.started_utc)}</span>
+            <span className="pill">{s.capture_s.toFixed(1)} s recorded</span>
+            <span className="pill">first {s.warmup_excluded_s.toFixed(0)} s left out</span>
           </div>
         </div>
       </section>
@@ -135,17 +166,6 @@ function Detail({ session, data }: { session: SessionRow; data: Data }) {
         <p className="hint" role="status">
           {exported}
         </p>
-      )}
-
-      {st.frame_count > 0 && (
-        <Readings
-          items={[
-            { label: "Average", value: st.avg_fps.toFixed(1), unit: "FPS" },
-            { label: "Slowest 1%", value: st.low_1pct_fps.toFixed(1), unit: "FPS" },
-            { label: "Slowest 0.1%", value: st.low_01pct_fps.toFixed(1), unit: "FPS" },
-            { label: "Stutters", value: String(session.hitches.count), unit: session.hitches.count ? `${st.hitch_rate_per_min.toFixed(1)}/min` : undefined },
-          ]}
-        />
       )}
 
       <section className="panel trace-panel" aria-labelledby="th">
@@ -167,39 +187,18 @@ function Detail({ session, data }: { session: SessionRow; data: Data }) {
         ) : (
           <div className="trace-canvas" aria-busy="true" />
         )}
+        <p className="trace-foot">
+          {s.total_frames.toLocaleString()} frames · pacing spread {st.pacing_spread_ms.toFixed(2)} ms · {st.duration_s.toFixed(1)} s counted
+          {gaps > 0 && ` · ${gaps} short ${gaps === 1 ? "gap" : "gaps"} in the recording, not counted as stutter`}
+        </p>
       </section>
 
       {st.frame_count > 0 && <StoryPanel data={story} error={storyError} />}
 
-      <Sheet
-        rows={checks(session, info).filter((c) => c.system === "Graphics" || c.system === "Verity itself")}
-        foot="Checked against this recording"
-      />
-
-
-
-      <dl className="panel facts" style={{ margin: 0 }}>
-        <div>
-          <dt>Frames recorded</dt>
-          <dd className="reading">{s.total_frames.toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt>Frame pacing spread</dt>
-          <dd className="reading">{st.pacing_spread_ms.toFixed(2)} ms</dd>
-        </div>
-        <div>
-          <dt>Length counted</dt>
-          <dd className="reading">{st.duration_s.toFixed(1)} s</dd>
-        </div>
-        {gaps > 0 && (
-          <div>
-            <dt>Gaps in the recording</dt>
-            <dd>
-              {gaps} short {gaps === 1 ? "gap" : "gaps"}, not counted as stutter
-            </dd>
-          </div>
-        )}
-      </dl>
+      <section className="widget" aria-labelledby="sc">
+        <h3 id="sc">Checks for this recording</h3>
+        <CheckList rows={checks(session, info).filter((c) => c.system === "Graphics" || c.system === "Verity itself")} />
+      </section>
     </div>
   );
 }

@@ -183,7 +183,7 @@ export function Trace({ data, hitches, lanes = [], freq = 10_000_000 }: { data: 
       <canvas
         ref={canvas}
         className="trace-canvas"
-        style={lanes.length ? { height: 260 + lanes.length * LANE_H + 10 } : undefined}
+        style={lanes.length ? { height: 300 + lanes.length * LANE_H + 10 } : undefined}
         role="img"
         aria-label={
           lanes.length
