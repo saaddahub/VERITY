@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Game, type Notice } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
-import { Icon } from "../ui.tsx";
+import { GameArt, Icon } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
 const sourceName: Record<Game["source"], string> = {
@@ -67,21 +67,10 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
       : `${(st.frames ?? 0).toLocaleString()} frames so far · stops when the game closes`;
   }
 
-  const toggle = () =>
-    run("toggle", async () => {
-      await api.sessionEnable(!enabled);
-      data.refreshSession();
-    });
   const stop = () =>
     run("stop", async () => {
       await api.sessionStop();
       data.refreshSession();
-    });
-  const panic = () =>
-    run("panic", async () => {
-      await api.sessionPanic();
-      data.refreshSession();
-      setMessage({ text: "Done. Any session has ended and Session Mode is off. Turn it back on when you are ready." });
     });
   const scan = () =>
     run("scan", async () => {
@@ -113,36 +102,21 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
             {heading}
           </h1>
           <p>
-            Verity records every game in this list while you play, then shows how smoothly it ran and what each stutter
-            coincides with. While a game runs it also switches to the Best performance power mode (when plugged in)
-            and puts background apps in efficiency mode, then puts both back when the game closes. Every change is
-            listed on Changes.
+            While a game in your library runs, Verity records it, switches to Best performance (when plugged in) and
+            puts background apps in efficiency mode. Both go back when the game closes; every change is on Changes.
           </p>
           {meta && <div className="meta">{meta}</div>}
         </div>
         <div className="actions">
-          <button
-            className="switch"
-            role="switch"
-            aria-checked={enabled}
-            onClick={toggle}
-            disabled={busy !== null || !st}
-          >
-            <span className="track" aria-hidden="true">
-              <span className="knob" />
-            </span>
-            Session Mode
-          </button>
           {recording && (
             <button className="btn" onClick={stop} disabled={busy !== null}>
               <Icon name="stop" />
               {busy === "stop" ? "Stopping…" : "Stop and save"}
             </button>
           )}
-          <button className="btn danger" onClick={panic} disabled={busy !== null}>
-            <Icon name="undo" />
-            {busy === "panic" ? "Undoing…" : "Undo now"}
-            <kbd>Ctrl Alt Shift V</kbd>
+          <button className="btn" onClick={scan} disabled={busy !== null}>
+            <Icon name="refresh" />
+            {busy === "scan" ? "Scanning…" : "Scan for games"}
           </button>
         </div>
       </section>
@@ -162,46 +136,41 @@ export function Games({ data, go }: { data: Data; go: (p: Page) => void }) {
       )}
 
       <section className="glib" aria-labelledby="lib">
-        <div className="glib-head">
-          <h2 id="lib" className="section-title">
-            Game library {games && <span className="count reading">{games.length}</span>}
+        <div className="row-head">
+          <h2 id="lib">
+            Your games {games && <span className="count reading">{games.length}</span>}
           </h2>
-          <button className="btn" onClick={scan} disabled={busy !== null}>
-            <Icon name="refresh" />
-            {busy === "scan" ? "Scanning…" : "Scan again"}
-          </button>
         </div>
-        <div className="sheet">
-          <div className="grow head colhead" aria-hidden="true">
-            <span>Game</span>
-            <span>Found in</span>
-            <span>Program</span>
-            <span />
-          </div>
-          {games === null && <p className="hint grow-msg">Loading the library…</p>}
-          {games?.length === 0 && (
-            <p className="grow-msg">
-              No games found yet. Verity looks in Steam, Epic Games, GOG and Xbox app folders. Add one by its program
-              file below.
-            </p>
-          )}
-          {games?.map((g) => (
-            <div className="grow" key={g.id}>
-              <span className="gname">{g.name}</span>
-              <span className="gsrc">{sourceName[g.source]}</span>
-              <span className="gexe reading" title={g.exe_path}>
-                {fileName(g.exe_path)}
-              </span>
-              <button
-                className="link"
-                onClick={() => remove(g)}
-                disabled={busy !== null}
-                aria-label={`Remove ${g.name} from the library`}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
+        {games === null && <p className="hint">Loading the library…</p>}
+        {games?.length === 0 && (
+          <p className="hint">
+            No games found yet. Verity looks in Steam, Epic Games, GOG, Xbox app, EA app, Ubisoft Connect, Battle.net,
+            Riot, Rockstar and Amazon Games. Add one by its program file below.
+          </p>
+        )}
+        {games && games.length > 0 && (
+          <ul className="gcovers">
+            {games.map((g) => (
+              <li key={g.id} className="gcover">
+                <GameArt game={g} name={g.name} kind="capsule" />
+                <button
+                  className="gremove"
+                  onClick={() => remove(g)}
+                  disabled={busy !== null}
+                  aria-label={`Remove ${g.name} from the library`}
+                  title="Remove from the library"
+                >
+                  <Icon name="close" />
+                </button>
+                <span className="name">{g.name}</span>
+                <span className="src" title={g.exe_path}>
+                  {sourceName[g.source]} · {fileName(g.exe_path)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="panel">
           <form className="gadd" onSubmit={add}>
             <label htmlFor="gpath" className="sr">
               Full path to a game's .exe file

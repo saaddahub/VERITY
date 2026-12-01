@@ -1,44 +1,8 @@
 /* Session Mode (Games screen), Frame Story and notices. Same world as styles.css. */
 
 /* ---------- Games ---------- */
-.switch {
-  all: unset;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font: 600 14px/1 var(--text);
-  padding: 9px 14px 9px 10px;
-  border-radius: var(--r-m);
-  border: 1px solid var(--rule);
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
-}
-.switch:hover { background: var(--raised); }
-.switch[disabled] { opacity: 0.45; cursor: not-allowed; }
-.switch .track {
-  width: 34px;
-  height: 20px;
-  border-radius: 10px;
-  background: var(--inset);
-  box-shadow: inset 0 0 0 1px var(--rule);
-  position: relative;
-  transition: background-color 200ms var(--ease), box-shadow 200ms var(--ease);
-}
-.switch .knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--ink-3);
-  transition: transform 220ms var(--ease), background-color 200ms var(--ease);
-}
-.switch[aria-checked="true"] .track { background: color-mix(in srgb, var(--ok) 28%, var(--inset)); box-shadow: inset 0 0 0 1px var(--ok); }
-.switch[aria-checked="true"] .knob { transform: translateX(14px); background: var(--ok); }
-
-.btn.danger { color: var(--fix); border-color: color-mix(in srgb, var(--fix) 45%, var(--rule)); }
-.btn.danger:hover { background: color-mix(in srgb, var(--fix) 12%, var(--sheet)); border-color: var(--fix); }
+.btn.danger { color: var(--fix); background: color-mix(in srgb, var(--fix) 12%, var(--sheet)); }
+.btn.danger:hover { background: color-mix(in srgb, var(--fix) 22%, var(--sheet)); }
 
 kbd {
   font: 500 11px/1 var(--read);
@@ -65,38 +29,58 @@ kbd {
 .link[disabled] { opacity: 0.45; cursor: not-allowed; }
 .banner .actions { justify-content: flex-end; }
 
-.glib { display: grid; gap: 12px; }
-.glib-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.glib .count { color: var(--ink-3); font-size: 15px; margin-left: 6px; font-weight: 500; }
+.glib { display: grid; gap: 14px; }
+.glib .row-head { margin: 0; }
+.glib .count { color: var(--ink-3); font-size: 14px; margin-left: 6px; font-weight: 500; }
 .glib > .hint { margin: 0; }
-.grow {
-  display: grid;
-  grid-template-columns: minmax(160px, 1.3fr) minmax(110px, 0.6fr) minmax(140px, 1.2fr) auto;
-  gap: 16px;
-  align-items: center;
-  padding: 14px 20px;
-  border-top: 1px solid var(--rule-soft);
+.gcovers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
+.gcover { position: relative; display: grid; gap: 6px; min-width: 0; }
+.gcover .art {
+  aspect-ratio: 2 / 3;
+  border-radius: var(--r-m);
+  overflow: hidden;
+  background: var(--sheet);
+  box-shadow: 0 10px 24px -14px #000;
+  transition: transform 220ms var(--ease), box-shadow 220ms var(--ease);
 }
-.grow.head { border-top: 0; padding-top: 13px; padding-bottom: 11px; }
-.grow .gname { font-weight: 600; font-size: 16px; }
-.grow .gsrc { color: var(--ink-2); font-size: 14px; }
-.grow .gexe { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grow-msg { margin: 0; padding: 18px 20px; border-top: 1px solid var(--rule-soft); color: var(--ink-2); }
+.gcover .art img { width: 100%; height: 100%; object-fit: cover; }
+.gcover:hover .art { transform: translateY(-4px); box-shadow: 0 18px 30px -14px #000; }
+.gcover .name { font: 600 13px/1.25 var(--text); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gcover .src { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gremove {
+  all: unset;
+  cursor: pointer;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgb(8 8 10 / 0.8);
+  color: var(--ink);
+  opacity: 0;
+  transition: opacity 140ms var(--ease), background-color 140ms var(--ease);
+}
+.gcover:hover .gremove, .gremove:focus-visible { opacity: 1; }
+.gremove:hover { background: color-mix(in srgb, var(--fix) 70%, #000); }
+.gremove:focus-visible { outline: 2px solid var(--spot); }
+.gremove[disabled] { cursor: not-allowed; }
+.gremove svg { width: 16px; height: 16px; }
 .gadd {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 10px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--rule-soft);
-  background: var(--inset);
+  padding: 14px 16px;
 }
 .gadd input {
   all: unset;
-  font: 14px/1.2 var(--read);
+  font: 13px/1.2 var(--text);
   padding: 10px 12px;
-  border: 1px solid var(--rule);
   border-radius: var(--r-m);
-  background: var(--sheet);
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--rule);
   color: var(--ink);
   min-width: 0;
 }
@@ -159,12 +143,8 @@ kbd {
 .toast-x svg { width: 18px; height: 18px; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
-@container sheet (max-width: 700px) {
-  .grow { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 16px; }
-  .grow.head { display: none; }
-  .grow .gname, .grow .gsrc, .grow .gexe { grid-column: 1; }
-  .grow .link { grid-column: 2; grid-row: 1 / span 3; }
-  .gadd { grid-template-columns: 1fr; padding: 12px 16px; }
+@media (max-width: 700px) {
+  .gadd { grid-template-columns: 1fr; }
 }
 /* Cause rows adapt to the panel's own width, like the inspection sheet. */
 @container story (max-width: 760px) {
