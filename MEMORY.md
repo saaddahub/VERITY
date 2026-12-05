@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-01
+Last updated: 2026-12-05
 
 ## What Verity is
 
@@ -70,6 +70,22 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   verified; others unit-tested). Safety fix: process lists open no process,
   and `actions.apply` refuses games and anti-cheat, so Verity holds no handle
   to any game. See `docs/notes/decisions.md`.
+- **Games found without a launcher** (2026-12-01): repacks and standalone
+  installs are recognised by their game files (engine and game-SDK files),
+  not by name or publisher. The library rescans every 10 minutes while idle,
+  when the app opens and after each session; uninstalled games drop off once
+  their exe is gone, even if they have sessions.
+- **App redesign, art-first** (2026-12-01): the "Workshop Inspection Report"
+  look was rejected by the owner. New direction modelled on Medal's desktop
+  app (structure and finish only, not its brand): dark theme, Inter, icon
+  rail, status strip, game cover art from Steam's local cache, rebuilt Home,
+  Games and Sessions, last session's frame-time graph on Home. Contract in
+  `.impeccable/surfaces/apps-verity-ui.md`.
+- **Background footprint** (2026-12-01): closing the window now destroys it
+  and only the tray stays: 37 MB and 0.05% of one core, down from 472 MB and
+  0.78% with the window open. Service game check runs every 5 s; audio
+  sessions are listed only during a session; the page stops polling while
+  minimised. Measurements in `docs/notes/decisions.md`.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
@@ -94,9 +110,9 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
-3. **Finish the app's design review.** Retake two 375-px screenshots (Checkup and
-   Sessions #4) at 2x into `.impeccable/review/`, include the new Games screen
-   and Frame Story panel, then write `DESIGN.md` with the impeccable documenter.
+3. **Finish the app's design review** for the new art-first design: take
+   fresh screenshots of every screen into `.impeccable/review/`, run the
+   finish reviewer, then write `DESIGN.md` with the impeccable documenter.
 4. **Record the "not fully offline" decision** (owner, 2026-11-16) in
    `docs/09-safety.md`, `docs/01-vision.md`, `PRODUCT.md` (it still says "Fully
    offline") and `docs/notes/decisions.md`.
@@ -120,15 +136,9 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 
 ## Last session (2026-12-01)
 
-Performance programme Phase 1: six more launchers from Windows'
-installed-apps list (VALORANT verified), and a safety fix so no process list
-or client request ever opens a game or anti-cheat process. Owner wants an
-enterprise, professional register in all output.
-
-Earlier the same day: finished M13's features: "Scan a file or folder" (app-side, Tauri dialog
-plugin, Tauri 2.13) and the game-time note. Earlier the same day: built M13's first cut: `verity-sys::wsc` (Security Center via
-`IWSCProductList`), `security.status`, `scan.start`, `scan.status`,
-`signatures.update` in the service, and the Security screen. Found that the
-laptop's antivirus is Bitdefender, so Defender is off and Defender scans are
-not offered here (the spec's "another antivirus" case). Checks pass; the
-service build with these methods is not installed yet (needs admin).
+Performance programme Phase 1 (six more launchers, VALORANT verified; no
+process list or client request opens a game or anti-cheat process). Then the
+art-first app redesign the owner asked for, launcher-free game detection with
+automatic rescans, and the background footprint cuts (window destroyed on
+close, tray only). Owner wants an enterprise, professional register in all
+output. Branch `m4-m5-session-story` is still not pushed or merged.
