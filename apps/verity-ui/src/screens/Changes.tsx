@@ -147,7 +147,7 @@ export function Changes({ data }: { data: Data }) {
 
       {profile && (
         <SessionActions
-          catalog={catalog.filter((a) => a.scope === "session")}
+          catalog={catalog.filter((a) => a.scope === "session" && a.id !== "rule.apply")}
           profile={profile}
           busy={busy}
           onToggle={(id, on) =>

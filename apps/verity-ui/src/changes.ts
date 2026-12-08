@@ -44,6 +44,7 @@ export function detail(r: JournalRow): string {
       return String(p.name ?? "");
     case "sched.background_ecoqos":
     case "sched.background_cpusets":
+    case "rule.apply":
       return String(p.name ?? "");
     default:
       return "";
@@ -68,6 +69,7 @@ function describe(rows: JournalRow[], catalog: Map<string, ActionInfo>): string 
 function sourceOf(txn: string): string {
   if (txn.startsWith("session-")) return "Game session";
   if (txn.startsWith("manual-")) return "From the command line";
+  if (txn.startsWith("rule-")) return "Process rule";
   return "Made in Verity";
 }
 
