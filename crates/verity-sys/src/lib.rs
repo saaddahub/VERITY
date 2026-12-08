@@ -22,6 +22,7 @@ pub mod services;
 pub mod shellops;
 pub mod story_sampler;
 mod system;
+pub mod topology;
 pub mod undocumented;
 pub mod wmi;
 pub mod wsc;

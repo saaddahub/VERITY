@@ -13,8 +13,8 @@ use verity_core::actions::{
 use verity_core::OsError;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER,
-    ERROR_INVALID_PARAMETER, FILETIME, HANDLE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, FILETIME,
+    HANDLE,
 };
 use windows::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, CDS_TEST,
@@ -30,9 +30,6 @@ use windows::Win32::System::Registry::{
     REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::SystemInformation::{
-    CpuSetInformation, GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION,
-};
 use windows::Win32::System::Threading::{
     GetCurrentProcess, GetExitCodeProcess, GetProcessDefaultCpuSets, GetProcessInformation,
     GetProcessTimes, OpenProcess, ProcessPowerThrottling, SetProcessDefaultCpuSets,
@@ -393,51 +390,10 @@ impl ActionSys for WinActionSys {
     }
 
     fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError> {
-        let mut len = 0u32;
-        // SAFETY: size query; fails with ERROR_INSUFFICIENT_BUFFER.
-        let ok = unsafe { GetSystemCpuSetInformation(None, 0, &mut len, None, None) }.as_bool();
-        if !ok {
-            let e = windows::core::Error::from_win32();
-            if e.code() != ERROR_INSUFFICIENT_BUFFER.to_hresult() {
-                return Err(hresult("GetSystemCpuSetInformation")(e));
-            }
-        }
-        // u64 storage keeps the entries 8-byte aligned.
-        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-        // SAFETY: `buf` holds at least `len` bytes.
-        if !unsafe {
-            GetSystemCpuSetInformation(
-                Some(buf.as_mut_ptr().cast::<SYSTEM_CPU_SET_INFORMATION>()),
-                len,
-                &mut len,
-                None,
-                None,
-            )
-        }
-        .as_bool()
-        {
-            return Err(last_error("GetSystemCpuSetInformation"));
-        }
-        let bytes = buf.as_ptr().cast::<u8>();
-        let mut sets: Vec<(u8, u32)> = Vec::new();
-        let mut off = 0usize;
-        while off + std::mem::size_of::<SYSTEM_CPU_SET_INFORMATION>() <= len as usize {
-            // SAFETY: `off` stays inside the `len` bytes Windows filled; each
-            // entry starts 8-byte aligned and begins with its own size.
-            let info = unsafe { &*bytes.add(off).cast::<SYSTEM_CPU_SET_INFORMATION>() };
-            if info.Size == 0 {
-                break;
-            }
-            if info.Type == CpuSetInformation {
-                // SAFETY: `Type` says the union holds a CPU set.
-                let cs = unsafe { info.Anonymous.CpuSet };
-                sets.push((cs.EfficiencyClass, cs.Id));
-            }
-            off += info.Size as usize;
-        }
+        let sets = crate::topology::cpu_sets()?;
         let (Some(lo), Some(hi)) = (
-            sets.iter().map(|s| s.0).min(),
-            sets.iter().map(|s| s.0).max(),
+            sets.iter().map(|c| c.efficiency_class).min(),
+            sets.iter().map(|c| c.efficiency_class).max(),
         ) else {
             return Ok(None);
         };
@@ -445,7 +401,10 @@ impl ActionSys for WinActionSys {
             return Ok(None);
         }
         Ok(Some(
-            sets.iter().filter(|s| s.0 == lo).map(|s| s.1).collect(),
+            sets.iter()
+                .filter(|c| c.efficiency_class == lo)
+                .map(|c| c.set_id)
+                .collect(),
         ))
     }
 
