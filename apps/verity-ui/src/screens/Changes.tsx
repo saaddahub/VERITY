@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, changes, type ActionInfo, type Game, type JournalRow, type Plan, type StartupItem } from "../api.ts";
+import { api, changes, type ActionInfo, type Game, type JournalRow, type Plan, type Profile, type StartupItem } from "../api.ts";
 import type { Data } from "../App.tsx";
 import { friendly, group, itemName, phaseLabel, when, type Group } from "../changes.ts";
 import { Icon } from "../ui.tsx";
@@ -21,6 +21,7 @@ export function Changes({ data }: { data: Data }) {
   const [plans, setPlans] = useState<Record<string, Plan>>({});
   const [startup, setStartup] = useState<StartupItem[] | null>(null);
   const [games, setGames] = useState<Game[]>([]);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [consent, setConsent] = useState<Consent | null>(null);
@@ -31,6 +32,7 @@ export function Changes({ data }: { data: Data }) {
     setCatalog(cat);
     setRows(list);
     setStartup(items);
+    changes.profile().then((r) => setProfile(r.profile), () => setProfile(null));
     const ids = ["gamemode.enable", "display.max_refresh", "dx.global_settings"];
     const got = await Promise.all(ids.map((id) => changes.plan(id).catch((e) => ({ change: null, not_applicable: String(e) }))));
     setPlans(Object.fromEntries(ids.map((id, i) => [id, got[i]])));
@@ -141,6 +143,21 @@ export function Changes({ data }: { data: Data }) {
         <p className={message.error ? "error-text" : "hint"} role="status">
           {message.text}
         </p>
+      )}
+
+      {profile && (
+        <SessionActions
+          catalog={catalog.filter((a) => a.scope === "session")}
+          profile={profile}
+          busy={busy}
+          onToggle={(id, on) =>
+            run(on ? "Turning on" : "Turning off", async () => {
+              const next = { ...profile, actions: { ...profile.actions, [id]: { ...profile.actions[id], enabled: on } } };
+              const r = await changes.setProfile(next);
+              setProfile(r.profile);
+            })
+          }
+        />
       )}
 
       <section className="chg" aria-labelledby="fixes">
@@ -328,5 +345,58 @@ function Fix(props: {
         )}
       </div>
     </div>
+  );
+}
+
+/** The default profile's session actions: what Session Mode changes while a
+ *  game runs and puts back when it closes. */
+function SessionActions(props: {
+  catalog: ActionInfo[];
+  profile: Profile;
+  busy: string | null;
+  onToggle: (id: string, on: boolean) => void;
+}) {
+  return (
+    <section className="chg" aria-labelledby="during">
+      <h2 id="during" className="section-title">
+        During game sessions
+      </h2>
+      <p className="hint">Session Mode makes these changes when a game starts and puts them back when it closes. Every game uses these settings.</p>
+      <div className="sheet">
+        {props.catalog.map((a) => {
+          const on = props.profile.actions[a.id]?.enabled ?? false;
+          return (
+            <div className="chg-row" key={a.id}>
+              <div>
+                <div className="chg-name" id={`sa-${a.id}`}>
+                  {a.title}
+                  {a.risk === "medium" && (
+                    <>
+                      {" "}
+                      <span className="chg-risk">Medium risk</span>
+                    </>
+                  )}
+                </div>
+                <div className="chg-what">{a.what}</div>
+                {a.downside && <div className="chg-what">Downside: {a.downside}</div>}
+              </div>
+              <div className="chg-act">
+                <button
+                  className="chip"
+                  role="switch"
+                  aria-checked={on}
+                  aria-labelledby={`sa-${a.id}`}
+                  disabled={props.busy !== null}
+                  onClick={() => props.onToggle(a.id, !on)}
+                >
+                  <span className={`toggle${on ? " on" : ""}`} aria-hidden="true" />
+                  {on ? "On" : "Off"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

@@ -405,7 +405,19 @@ function coverArt(appid: string, kind: ArtKind): Promise<string | null> {
 }
 
 /** Changes: per-user actions run in the app as the user; the journal lives in the service. */
+/** Which session actions run during a game session (docs/06-session-mode.md). */
+export interface Profile {
+  version: number;
+  capture_mode: string;
+  actions: Record<string, { enabled: boolean; params?: unknown; proven_by?: number }>;
+  extra_exclusions: string[];
+  notes: string;
+}
+
 export const changes = {
+  /** The default profile, used by every game without its own. */
+  profile: () => invoke<{ profile: Profile; stored?: boolean }>("profile_get", { gameId: null }),
+  setProfile: (profile: Profile) => invoke<{ profile: Profile; warnings: string[] }>("profile_set", { gameId: null, profile }),
   catalog: () => invoke<ActionInfo[]>("changes_catalog"),
   list: () => invoke<JournalRow[]>("changes_list"),
   startupItems: () => invoke<StartupItem[]>("changes_startup_items"),

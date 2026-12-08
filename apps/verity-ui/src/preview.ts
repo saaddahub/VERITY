@@ -287,6 +287,9 @@ const health: Health = {
    plus one change made in the app. Sample data, not this PC. */
 const changeCatalog = [
   { id: "power.session_overlay", title: "Best performance power mode while you play", scope: "session", executor: "service" },
+  { id: "services.session_pause", title: "Pause Windows Search indexing while you play", scope: "session", executor: "service", risk: "medium",
+    what: "Stops the Windows Search indexer for the session and starts it again afterwards. Its startup setting is never changed.",
+    downside: "Search in Start and File Explorer may miss files changed during the session until the indexer catches up." },
   { id: "sched.background_ecoqos", title: "Efficiency mode for background apps", scope: "session", executor: "service" },
   { id: "gpu.preference", title: "Run a game on the high-performance GPU", scope: "persistent", executor: "agent" },
   { id: "display.max_refresh", title: "Highest refresh rate for the display", scope: "persistent", executor: "agent" },
@@ -294,6 +297,18 @@ const changeCatalog = [
   { id: "dx.global_settings", title: "Optimizations for windowed games and variable refresh rate", scope: "persistent", executor: "agent" },
   { id: "startup.disable_item", title: "Stop a program starting with Windows", scope: "persistent", executor: "agent" },
 ].map((a) => ({ risk: "low", needs_reboot: false, default_enabled: false, what: "", why: "", downside: "", undo: "", ...a }));
+let profile = {
+  version: 1,
+  capture_mode: "standard",
+  actions: {
+    "power.session_overlay": { enabled: true },
+    "sched.background_ecoqos": { enabled: true },
+    "sched.background_cpusets": { enabled: true },
+    "services.session_pause": { enabled: false },
+  } as Record<string, { enabled: boolean }>,
+  extra_exclusions: [] as string[],
+  notes: "",
+};
 const journalRow = (id: number, txn: string, action_id: string, state: string, params: object, executor = "service") => ({
   id, txn_id: txn, action_id, scope: executor === "service" ? "session" : "persistent", executor, params,
   snapshot: {}, owner: "", state, created_utc: "2026-11-26T09:41:00Z", applied_utc: null, reverted_utc: null, error: null,
@@ -391,6 +406,10 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       { name: "Ollama.lnk", place: "startup_folder", enabled: true },
     ],
   };
+  if (cmd === "profile_get" || cmd === "profile_set") {
+    if (cmd === "profile_set") profile = args?.profile as typeof profile;
+    return { profile, warnings: [] } as T;
+  }
   if (cmd === "changes_plan") {
     const plans: Record<string, unknown> = {
       "gamemode.enable": { change: null, not_applicable: "Game Mode is already on" },

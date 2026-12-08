@@ -240,6 +240,22 @@ async fn session_panic() -> Res<Value> {
     status_call("session.panic", json!({})).await
 }
 
+/// The session profile: the default one (`game_id` none) or a game's own.
+#[tauri::command]
+async fn profile_get(game_id: Option<i64>) -> Res<Value> {
+    call("profile.get", json!({ "game_id": game_id })).await
+}
+
+/// The service validates the profile and drops what it does not know.
+#[tauri::command]
+async fn profile_set(game_id: Option<i64>, profile: Value) -> Res<Value> {
+    call(
+        "profile.set",
+        json!({ "game_id": game_id, "profile": profile }),
+    )
+    .await
+}
+
 #[tauri::command]
 async fn games_list() -> Res<Value> {
     call("games.list", json!({})).await
@@ -499,6 +515,8 @@ fn main() {
             session_enable,
             session_stop,
             session_panic,
+            profile_get,
+            profile_set,
             games_list,
             games_scan,
             games_add,
