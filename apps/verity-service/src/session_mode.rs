@@ -75,6 +75,8 @@ pub enum Msg {
     /// Processes with an active audio session, from the agent.
     Audio(Vec<u32>),
     LibraryChanged,
+    /// Process rules were added, changed, enabled or deleted.
+    RulesChanged(Option<oneshot::Sender<()>>),
     Answer {
         exe: String,
         answer: String,
@@ -194,6 +196,7 @@ struct Runner {
     /// Ticks since the last candidate check.
     ask_tick: u32,
     asked: HashSet<String>,
+    rules: crate::rules::RuleEngine,
 }
 
 fn now_s() -> f64 {
@@ -222,6 +225,7 @@ pub fn start(
         .flatten()
         .is_none_or(|v| v != "0");
     let actions = Box::new(crate::actions::JournalActions::new(store.clone()));
+    let store_for_rules = store.clone();
     let runner = Runner {
         store,
         capturing,
@@ -243,6 +247,7 @@ pub fn start(
         ask_streak: (0, 0),
         ask_tick: 0,
         asked: HashSet::new(),
+        rules: crate::rules::RuleEngine::new(store_for_rules),
     };
     let task = tokio::spawn(runner.run(rx));
     (Handle { tx, view }, task)
@@ -427,6 +432,7 @@ impl Runner {
                 if self.watcher {
                     self.actions.on_new_process(pid, create_time);
                 }
+                self.rules.on_start(pid, create_time, &image);
                 let game = self.game_for(&image);
                 let proc = ProcId {
                     pid,
@@ -459,6 +465,16 @@ impl Runner {
                 // Commands run synchronously here, so by the time the ack is
                 // sent every session change has been reverted.
                 self.feed(input.clone()).await;
+                // Rule applications are session-scoped too (docs/12-process-rules.md).
+                match input {
+                    Input::ServiceStopping | Input::Panic => {
+                        self.rules.revert_all(false);
+                    }
+                    Input::Suspend => {
+                        self.rules.revert_all(true);
+                    }
+                    _ => {}
+                }
                 if matches!(input, Input::ServiceStopping) {
                     // Store what was recorded before the service goes away.
                     let finishers = std::mem::take(&mut self.finishers);
@@ -482,7 +498,17 @@ impl Runner {
                 self.on_foreground(pid).await
             }
             Msg::Audio(pids) => self.actions.audio(pids),
-            Msg::LibraryChanged => self.refresh_library(),
+            Msg::LibraryChanged => {
+                self.refresh_library();
+                self.rules.reload();
+            }
+            Msg::RulesChanged(ack) => {
+                self.rules.reload();
+                self.rules.sync();
+                if let Some(ack) = ack {
+                    let _ = ack.send(());
+                }
+            }
             Msg::Answer { exe, answer } => self.on_answer(&exe, &answer).await,
         }
     }
@@ -556,6 +582,7 @@ impl Runner {
 
     async fn on_tick(&mut self) {
         self.actions.tick();
+        self.rules.tick();
         if let Some(proc) = self.wanted.take() {
             if self.running.is_none() && self.session_proc() == Some(proc) {
                 self.start_capture(proc);

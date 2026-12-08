@@ -3,6 +3,7 @@
 mod actions;
 mod doctor;
 mod methods;
+mod rules;
 mod security;
 mod session_mode;
 mod storage;

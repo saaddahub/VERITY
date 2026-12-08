@@ -271,6 +271,8 @@ impl SessionActions for JournalActions {
             let left: Vec<_> = open
                 .into_iter()
                 .filter(|r| Some(&r.row.txn_id) != current.as_ref())
+                // Rule applications belong to the rule engine.
+                .filter(|r| !r.row.txn_id.starts_with(crate::rules::TXN_PREFIX))
                 .collect();
             if !left.is_empty() {
                 eng.revert_all(&left);
