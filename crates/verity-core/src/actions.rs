@@ -35,6 +35,21 @@ pub struct Throttle {
 /// `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`.
 pub const EXECUTION_SPEED: u32 = 1;
 
+/// Priority classes (`SetPriorityClass`). Verity sets only the first four;
+/// High and Realtime are on the never-do list (docs/09-safety.md).
+pub const IDLE_PRIORITY: u32 = 0x40;
+pub const BELOW_NORMAL_PRIORITY: u32 = 0x4000;
+pub const NORMAL_PRIORITY: u32 = 0x20;
+pub const ABOVE_NORMAL_PRIORITY: u32 = 0x8000;
+
+/// The priority classes Verity may set.
+pub fn settable_priority(class: u32) -> bool {
+    matches!(
+        class,
+        IDLE_PRIORITY | BELOW_NORMAL_PRIORITY | NORMAL_PRIORITY | ABOVE_NORMAL_PRIORITY
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProcError {
     #[error("the process has exited")]
@@ -96,6 +111,13 @@ pub trait ActionSys: Send + Sync {
     fn default_cpu_sets(&self, p: ProcKey) -> Result<Vec<u32>, ProcError>;
     /// An empty list clears the process's default CPU sets.
     fn set_default_cpu_sets(&self, p: ProcKey, sets: &[u32]) -> Result<(), ProcError>;
+    /// The priority class (`GetPriorityClass`).
+    fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError>;
+    /// Refuses any class but the four [`settable_priority`] ones.
+    fn set_priority_class(&self, p: ProcKey, class: u32) -> Result<(), ProcError>;
+    /// Memory priority, `MEMORY_PRIORITY_VERY_LOW` (1) to `_NORMAL` (5).
+    fn memory_priority(&self, p: ProcKey) -> Result<u32, ProcError>;
+    fn set_memory_priority(&self, p: ProcKey, priority: u32) -> Result<(), ProcError>;
     /// CPU set ids of the efficiency cores: those with the lowest efficiency
     /// class. None when every core has the same class (not a hybrid CPU).
     fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError>;

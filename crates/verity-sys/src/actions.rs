@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use verity_core::actions::{
-    ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, RegValue, StartupItem, StartupPlace,
-    Throttle,
+    settable_priority, ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, RegValue, StartupItem,
+    StartupPlace, Throttle,
 };
 use verity_core::OsError;
 use windows::core::{GUID, PCWSTR};
@@ -31,11 +31,12 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, GetProcessDefaultCpuSets, GetProcessInformation,
-    GetProcessTimes, OpenProcess, ProcessPowerThrottling, SetProcessDefaultCpuSets,
-    SetProcessInformation, PROCESS_ACCESS_RIGHTS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-    PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
-    PROCESS_SET_LIMITED_INFORMATION,
+    GetCurrentProcess, GetExitCodeProcess, GetPriorityClass, GetProcessDefaultCpuSets,
+    GetProcessInformation, GetProcessTimes, OpenProcess, ProcessMemoryPriority,
+    ProcessPowerThrottling, SetPriorityClass, SetProcessDefaultCpuSets, SetProcessInformation,
+    MEMORY_PRIORITY, MEMORY_PRIORITY_INFORMATION, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_STATE,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SET_LIMITED_INFORMATION,
 };
 
 use crate::system::{devmode, display_device, power};
@@ -387,6 +388,61 @@ impl ActionSys for WinActionSys {
                 windows::core::Error::from_win32(),
             ))
         }
+    }
+
+    fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError> {
+        let proc = open(p, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        // SAFETY: live handle with query rights.
+        match unsafe { GetPriorityClass(proc.0) } {
+            0 => Err(ProcError::Os(last_error("GetPriorityClass"))),
+            c => Ok(c),
+        }
+    }
+
+    fn set_priority_class(&self, p: ProcKey, class: u32) -> Result<(), ProcError> {
+        if !settable_priority(class) {
+            return Err(ProcError::Os(OsError {
+                api: "SetPriorityClass",
+                code: ERROR_INVALID_PARAMETER.0,
+            }));
+        }
+        let proc = open(p, PROCESS_SET_INFORMATION)?;
+        // SAFETY: live handle with set rights; `class` is one of four constants.
+        unsafe { SetPriorityClass(proc.0, PROCESS_CREATION_FLAGS(class)) }
+            .map_err(set_err("SetPriorityClass"))
+    }
+
+    fn memory_priority(&self, p: ProcKey) -> Result<u32, ProcError> {
+        let proc = open(p, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        let mut m = MEMORY_PRIORITY_INFORMATION::default();
+        // SAFETY: `m` is a correctly sized out-buffer.
+        unsafe {
+            GetProcessInformation(
+                proc.0,
+                ProcessMemoryPriority,
+                &mut m as *mut _ as *mut _,
+                std::mem::size_of_val(&m) as u32,
+            )
+        }
+        .map_err(set_err("GetProcessInformation"))?;
+        Ok(m.MemoryPriority.0)
+    }
+
+    fn set_memory_priority(&self, p: ProcKey, priority: u32) -> Result<(), ProcError> {
+        let proc = open(p, PROCESS_SET_INFORMATION)?;
+        let m = MEMORY_PRIORITY_INFORMATION {
+            MemoryPriority: MEMORY_PRIORITY(priority),
+        };
+        // SAFETY: `m` is a correctly sized in-buffer.
+        unsafe {
+            SetProcessInformation(
+                proc.0,
+                ProcessMemoryPriority,
+                &m as *const _ as *const _,
+                std::mem::size_of_val(&m) as u32,
+            )
+        }
+        .map_err(set_err("SetProcessInformation"))
     }
 
     fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError> {
