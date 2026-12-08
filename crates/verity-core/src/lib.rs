@@ -5,6 +5,7 @@ pub mod actions;
 pub mod metrics;
 pub mod system;
 pub mod telemetry;
+pub mod topology;
 
 pub use system::*;
 
