@@ -668,7 +668,10 @@ fn bottleneck(c: &DoctorContext) -> Option<(&SessionFacts, crate::bottleneck::Sh
     if hz.is_empty() {
         hz = COMMON_REFRESH.to_vec();
     }
-    let sh = shares(&s.frames, s.qpc_freq, &cap_rates(&hz));
+    // In-game and driver caps also land on round rates whatever the screen does.
+    let mut caps = cap_rates(&hz);
+    caps.extend([30.0, 60.0, 120.0]);
+    let sh = shares(&s.frames, s.qpc_freq, &caps);
     (sh.windows >= MIN_WINDOWS).then_some((s, sh))
 }
 
@@ -1177,6 +1180,11 @@ mod tests {
         let cpu = with_frames(run(20, 19.0, 4.0, 0.0));
         assert!(fires(&cpu, "D051").is_some());
         assert!(fires(&cpu, "D050").is_none() && fires(&cpu, "D052").is_none());
+
+        // 60 FPS on a 144 Hz screen is a cap too.
+        let mut at144 = with_frames(run(20, 1000.0 / 60.0, 4.0, 0.0));
+        at144.agent.displays = Some(vec![display(144, 144)]);
+        assert!(fires(&at144, "D052").is_some());
 
         let capped = with_frames(run(20, 1000.0 / 60.0, 4.0, 0.0));
         let f = fires(&capped, "D052").unwrap();
