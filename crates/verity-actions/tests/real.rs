@@ -612,3 +612,62 @@ fn session_start_speed() {
     drop(j);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// M10: a rule's every setting on a real process, then revert compares each
+/// value with the snapshot; drift on the CPU sets is kept as superseded.
+/// Works unelevated on a child process of the test.
+#[test]
+#[ignore]
+fn rule_apply() {
+    let sys = WinActionSys;
+    let mut child = spawn_idle();
+    let key = key_of(&child);
+    let info = sys
+        .processes()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.key == key)
+        .unwrap();
+    let topo = verity_sys::topology::topology().unwrap();
+    let ids: Vec<u32> = topo.cpus.iter().take(2).map(|c| c.set_id).collect();
+    let rule: verity_actions::rules::Rule = serde_json::from_value(json!({
+        "enabled": true, "exe": info.name,
+        "cpu": {"kind": "cpu_sets", "ids": ids},
+        "priority": "below_normal", "efficiency": true, "memory_priority": "low"
+    }))
+    .unwrap();
+    let read = || {
+        (
+            sys.default_cpu_sets(key).unwrap(),
+            sys.priority_class(key).unwrap(),
+            sys.throttling(key).unwrap(),
+            sys.memory_priority(key).unwrap(),
+        )
+    };
+    let params = rule.params_for(&info, Some(&topo)).unwrap();
+    let j = store();
+    let eng = Engine {
+        sys: &sys,
+        journal: &j,
+    };
+    let a = catalog::find("rule.apply").unwrap();
+    let before = read();
+    println!("{}", a.plan(&sys, &params).unwrap());
+    let r = eng.apply(a, params.clone(), "rule-1", "").unwrap();
+    let on = read();
+    assert_eq!(on.1, 0x4000);
+    assert_eq!(on.3, 2);
+    assert_eq!(eng.revert(&row(&j, r)), RevertOutcome::Reverted);
+    assert_eq!(read(), before, "revert did not restore the snapshot");
+
+    // Another tool moves the app after Verity: its cores are kept, the rest goes back.
+    let r = eng.apply(a, params, "rule-1", "").unwrap();
+    sys.set_default_cpu_sets(key, &[topo.cpus[0].set_id])
+        .unwrap();
+    assert_eq!(eng.revert(&row(&j, r)), RevertOutcome::Superseded);
+    let after = read();
+    assert_eq!(after.0, vec![topo.cpus[0].set_id]);
+    assert_eq!((after.1, after.2, after.3), (before.1, before.2, before.3));
+    sys.set_default_cpu_sets(key, &[]).unwrap();
+    let _ = child.kill();
+}

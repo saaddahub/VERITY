@@ -57,6 +57,10 @@ pub enum ActionError {
     Os(#[from] OsError),
     #[error("journal: {0}")]
     Journal(String),
+    /// Part of the change was put back; the rest was changed by someone
+    /// else after Verity and kept.
+    #[error("changed by someone else after Verity; their value was kept")]
+    PartlySuperseded,
 }
 
 /// One reversible change. `params` were validated by `plan` before any other
@@ -147,7 +151,11 @@ impl Engine<'_> {
             }
             Err(e) => {
                 let (state, note) = match action.revert(self.sys, &params, &snapshot) {
-                    Ok(()) => (JournalState::Reverted, format!("apply failed: {e}")),
+                    // Settings the failed apply never reached look "changed
+                    // since"; everything it did reach was put back.
+                    Ok(()) | Err(ActionError::PartlySuperseded) => {
+                        (JournalState::Reverted, format!("apply failed: {e}"))
+                    }
                     Err(r) => (
                         JournalState::RevertFailed,
                         format!("apply failed: {e}; undo failed: {r}"),
@@ -234,6 +242,7 @@ fn classify(e: ActionError) -> RevertOutcome {
             RevertOutcome::NothingToUndo("the process has exited".into())
         }
         ActionError::Deferred(why) => RevertOutcome::Deferred(why),
+        ActionError::PartlySuperseded => RevertOutcome::Superseded,
         e => RevertOutcome::Failed(e.to_string()),
     }
 }

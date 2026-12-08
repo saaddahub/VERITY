@@ -314,49 +314,59 @@ impl Action for RuleApply {
         }
         Ok(())
     }
+    /// True while any setting still holds the rule's value.
     fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
         let p: RuleParams = params(v)?;
-        let k = p.proc.key();
-        if let Some(sets) = &p.cpu_sets {
-            if sorted(sys.default_cpu_sets(k)?) != sorted(sets.clone()) {
-                return Ok(false);
-            }
-        }
-        if let Some(pr) = p.priority {
-            if sys.priority_class(k)? != pr.class() {
-                return Ok(false);
-            }
-        }
-        if let Some(on) = p.efficiency {
-            if !eco_is(sys.throttling(k)?, on) {
-                return Ok(false);
-            }
-        }
-        if let Some(m) = p.memory_priority {
-            if sys.memory_priority(k)? != m.value() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        Ok(held(sys, &p)?.iter().any(|h| *h == Some(true)))
     }
+    /// Puts back each setting that still holds the rule's value; a setting
+    /// someone changed since is kept, and the row is marked superseded.
     fn revert(&self, sys: &dyn ActionSys, v: &Value, snap: &Value) -> Result<(), ActionError> {
         let p: RuleParams = params(v)?;
         let s: RuleSnap = snapshot_of(snap)?;
         let k = p.proc.key();
-        if let Some(sets) = &s.cpu_sets {
-            sys.set_default_cpu_sets(k, sets)?;
+        let [sets, prio, eco, mem] = held(sys, &p)?;
+        if let (Some(true), Some(before)) = (sets, &s.cpu_sets) {
+            sys.set_default_cpu_sets(k, before)?;
         }
-        if let Some(c) = s.priority {
+        if let (Some(true), Some(c)) = (prio, s.priority) {
             sys.set_priority_class(k, c)?;
         }
-        if let Some(t) = s.throttle {
+        if let (Some(true), Some(t)) = (eco, s.throttle) {
             sys.set_throttling(k, t)?;
         }
-        if let Some(m) = s.memory_priority {
+        if let (Some(true), Some(m)) = (mem, s.memory_priority) {
             sys.set_memory_priority(k, m)?;
+        }
+        if [sets, prio, eco, mem].contains(&Some(false)) {
+            return Err(ActionError::PartlySuperseded);
         }
         Ok(())
     }
+}
+
+/// For each setting (CPU sets, priority, efficiency, memory priority):
+/// None when the rule does not set it, else whether it still holds.
+fn held(sys: &dyn ActionSys, p: &RuleParams) -> Result<[Option<bool>; 4], ActionError> {
+    let k = p.proc.key();
+    Ok([
+        match &p.cpu_sets {
+            Some(sets) => Some(sorted(sys.default_cpu_sets(k)?) == sorted(sets.clone())),
+            None => None,
+        },
+        match p.priority {
+            Some(pr) => Some(sys.priority_class(k)? == pr.class()),
+            None => None,
+        },
+        match p.efficiency {
+            Some(on) => Some(eco_is(sys.throttling(k)?, on)),
+            None => None,
+        },
+        match p.memory_priority {
+            Some(m) => Some(sys.memory_priority(k)? == m.value()),
+            None => None,
+        },
+    ])
 }
 
 #[cfg(test)]
@@ -478,6 +488,9 @@ mod tests {
         let row = j.journal_get(id).unwrap().unwrap();
         assert_eq!(e.revert(&row), RevertOutcome::Superseded);
         assert_eq!(sys.sets(key()), vec![258]);
+        // The settings nobody touched are back.
+        assert_eq!(sys.prio(key()), (NORMAL_PRIORITY, 5));
+        assert_eq!(sys.throttle(key()), Throttle::default());
     }
 
     #[test]
