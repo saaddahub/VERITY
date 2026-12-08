@@ -15,10 +15,12 @@ use verity_telemetry::net::{decode, NetTotals, KERNEL_NETWORK, KERNEL_NETWORK_KE
 
 const BYTES: usize = 8 << 20;
 
+/// Event id -> (count, first payload length, header pid of the first one).
+type Seen = Arc<Mutex<BTreeMap<u16, (u64, usize, u32)>>>;
+
 fn main() {
     let totals: Arc<Mutex<NetTotals>> = Arc::default();
-    // Event id -> (count, first payload length, header pid of the first one).
-    let seen: Arc<Mutex<BTreeMap<u16, (u64, usize, u32)>>> = Arc::default();
+    let seen: Seen = Arc::default();
     let (t2, s2) = (totals.clone(), seen.clone());
     let trace = Trace::start(
         Config {

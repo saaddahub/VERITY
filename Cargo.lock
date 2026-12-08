@@ -3964,6 +3964,7 @@ dependencies = [
  "verity-storage",
  "verity-store",
  "verity-sys",
+ "verity-telemetry",
 ]
 
 [[package]]
