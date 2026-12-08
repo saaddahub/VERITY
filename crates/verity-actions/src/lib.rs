@@ -8,6 +8,7 @@ pub mod exclude;
 #[cfg(test)]
 mod fake;
 pub mod session;
+pub mod topology;
 
 use serde::Serialize;
 use serde_json::Value;

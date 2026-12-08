@@ -10,7 +10,9 @@ use verity_core::actions::ActionSys;
 use verity_sys::actions::WinActionSys;
 
 fn main() {
-    let db = std::env::args().nth(1).expect("path to a copy of verity.db");
+    let db = std::env::args()
+        .nth(1)
+        .expect("path to a copy of verity.db");
     let store = verity_store::Store::open(Path::new(&db)).expect("open the database copy");
     let running: Vec<String> = WinActionSys
         .processes()
