@@ -670,4 +670,5 @@ fn rule_apply() {
     assert_eq!((after.1, after.2, after.3), (before.1, before.2, before.3));
     sys.set_default_cpu_sets(key, &[]).unwrap();
     let _ = child.kill();
+    let _ = child.wait();
 }
