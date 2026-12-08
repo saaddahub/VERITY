@@ -293,6 +293,34 @@ export interface Plan {
 }
 export type ApplyResult = { status: "applied"; id: number } | { status: "needs_consent"; reason: string };
 
+/** Doctor (docs/04-doctor.md): `doctor.run`'s reply. */
+export type Severity = "critical" | "high" | "medium" | "info";
+export interface Evidence {
+  name: string;
+  value: number | string;
+  unit: string;
+}
+export interface Finding {
+  rule_id: string;
+  kind: "static" | "session";
+  severity: Severity;
+  confidence: "high" | "medium" | "low";
+  title: string;
+  evidence: Evidence[];
+  explanation: string;
+  remedy: {
+    kind: "action" | "guide" | "lab_suggestion" | "none";
+    actions: { id: string; params: Record<string, unknown> }[];
+    steps: string[];
+  };
+}
+export interface DoctorReport {
+  schema: number;
+  session_id: number | null;
+  rules_checked: string[];
+  findings: Finding[];
+}
+
 export type ServiceState =
   | { state: "running" }
   | { state: "stopped" }
@@ -333,6 +361,7 @@ export const api = {
   gamesAnswer: (exe: string, answer: "game" | "not_game" | "never") =>
     invoke<unknown>("games_answer", { exe, answer }),
   story: (id: number) => invoke<StoryData>("story_get", { id }),
+  doctor: (sessionId?: number) => invoke<DoctorReport>("doctor_run", { sessionId: sessionId ?? null }),
   storyExport: (id: number) => invoke<string>("story_export", { id }),
   coverArt,
   sessionThumb,

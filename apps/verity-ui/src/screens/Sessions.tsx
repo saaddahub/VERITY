@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, type DoctorReport, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
 import { CheckList, FrameThumb, GameArt, gameFor, Icon, when } from "../ui.tsx";
@@ -7,6 +7,7 @@ import { ServiceGate } from "./ServiceGate.tsx";
 import { Headline } from "./Headline.tsx";
 import { Trace, type Lane } from "./Trace.tsx";
 import { StoryPanel, kindLabel } from "./Story.tsx";
+import { Findings } from "./Findings.tsx";
 
 /** Lanes for the trace: reported causes first, then the busiest other kinds. */
 function lanesFrom(story: StoryData | null): Lane[] {
@@ -74,12 +75,38 @@ export function Sessions({ data, selected, go }: { data: Data; selected?: number
           );
         })}
       </div>
-      <Detail key={current.id} session={current} data={data} />
+      <Detail key={current.id} session={current} data={data} go={go} />
     </div>
   );
 }
 
-function Detail({ session, data }: { session: SessionRow; data: Data }) {
+/** Doctor's session findings; quick checks if the service predates Doctor. */
+function SessionDoctor({ session, info, go }: { session: SessionRow; info: SystemInfo | null; go: (p: Page) => void }) {
+  const [report, setReport] = useState<DoctorReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(() => {
+    api.doctor(session.id).then(setReport, (e) => setError(String(e)));
+  }, [session.id]);
+  useEffect(run, [run]);
+  if (error)
+    return (
+      <section className="widget" aria-labelledby="sc">
+        <h3 id="sc">Checks for this recording</h3>
+        <CheckList rows={checks(session, info).filter((c) => c.system === "Graphics" || c.system === "Verity itself")} />
+      </section>
+    );
+  return (
+    <Findings
+      title="What held this session back"
+      findings={report ? report.findings.filter((f) => f.kind === "session") : null}
+      checked={report?.rules_checked.length ?? 0}
+      onFixed={run}
+      openChanges={() => go({ name: "changes" })}
+    />
+  );
+}
+
+function Detail({ session, data, go }: { session: SessionRow; data: Data; go: (p: Page) => void }) {
   const info: SystemInfo | null = data.info;
   const [full, setFull] = useState<Session | null>(null);
   const [trace, setTrace] = useState<TraceData | null>(null);
@@ -190,15 +217,13 @@ function Detail({ session, data }: { session: SessionRow; data: Data }) {
         <p className="trace-foot">
           {s.total_frames.toLocaleString()} frames · pacing spread {st.pacing_spread_ms.toFixed(2)} ms · {st.duration_s.toFixed(1)} s counted
           {gaps > 0 && ` · ${gaps} short ${gaps === 1 ? "gap" : "gaps"} in the recording, not counted as stutter`}
+          {` · measuring used ${s.overhead_cpu_pct.toFixed(2)}% CPU`}
         </p>
       </section>
 
       {st.frame_count > 0 && <StoryPanel data={story} error={storyError} />}
 
-      <section className="widget" aria-labelledby="sc">
-        <h3 id="sc">Checks for this recording</h3>
-        <CheckList rows={checks(session, info).filter((c) => c.system === "Graphics" || c.system === "Verity itself")} />
-      </section>
+      <SessionDoctor session={session} info={info} go={go} />
     </div>
   );
 }

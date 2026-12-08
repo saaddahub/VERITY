@@ -1,7 +1,6 @@
 // Plain-language verdict and quick checks, from data Verity already measures.
-// shortcut: these run in the UI from the last session and system info; when
-// Doctor lands (M2) they become service rules (D001, D003, D010) and this file
-// only renders their findings.
+// The quick checks are the fallback when the installed service predates
+// Doctor (M2); with Doctor, the Findings widget renders its rules instead.
 
 import type { Mark, SessionRow, SystemInfo } from "./api.ts";
 

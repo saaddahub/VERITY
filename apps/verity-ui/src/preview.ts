@@ -406,6 +406,7 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
   if (["storage_delete", "storage_empty_recycle_bin", "storage_optimize", "storage_junk_clean"].includes(cmd))
     throw new Error("Not available in the design preview.");
   if (cmd === "story_get") return storyFor(id) as T;
+  if (cmd === "doctor_run") return doctorFor(args?.sessionId as number | null) as T;
   if (cmd === "session_enable") enabled = Boolean(args?.on);
   if (cmd === "session_panic") enabled = false;
   if (["session_status", "session_enable", "session_stop", "session_panic"].includes(cmd)) return status() as T;
@@ -414,4 +415,42 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
   if (["record", "service_setup", "games_add", "games_remove", "games_answer"].includes(cmd))
     throw new Error("Not available in the design preview.");
   return answers[cmd] as T;
+}
+
+/* Doctor findings as the dev laptop reported them (tools/probes doctor, 2026-12-08). */
+function doctorFor(sessionId: number | null) {
+  const ev = (name: string, value: number | string, unit = "") => ({ name, value, unit });
+  const statics = [
+    {
+      rule_id: "D012", kind: "static", severity: "medium", confidence: "high",
+      title: "The power mode limits performance while plugged in",
+      evidence: [ev("power mode while plugged in", "Balanced")],
+      explanation: "Windows is set to favour power saving even on the charger, so the CPU boosts later and less. Best performance mode during play removes that limit; Verity puts your mode back afterwards.",
+      remedy: { kind: "action", actions: [{ id: "power.session_overlay", params: {} }], steps: [] },
+    },
+    {
+      rule_id: "D040", kind: "static", severity: "medium", confidence: "high",
+      title: "Game Mode is off",
+      evidence: [ev("Game Mode", "off")],
+      explanation: "Game Mode stops Windows Update from installing drivers and showing restart prompts during play. It is on by default in Windows and costs nothing to leave on.",
+      remedy: { kind: "action", actions: [{ id: "gamemode.enable", params: {} }], steps: [] },
+    },
+    {
+      rule_id: "D002", kind: "static", severity: "medium", confidence: "low",
+      title: "Games have no graphics preference on a two-GPU laptop",
+      evidence: [ev("games without a preference", 3), ev("games", "BOMBANANA.exe, framegen.exe, Ride-Win64-Shipping.exe"), ev("integrated GPU", "Intel(R) UHD Graphics"), ev("discrete GPU", "NVIDIA GeForce RTX 3050 Laptop GPU")],
+      explanation: "On a machine with two GPUs, Windows or the driver decides which one a game uses. The driver usually picks right, but a per-game setting makes it certain.",
+      remedy: { kind: "action", actions: [{ id: "gpu.preference", params: { exe: "C:\Games\Ride\Ride-Win64-Shipping.exe" } }], steps: [] },
+    },
+  ];
+  const session = sessionId === null ? [] : [
+    {
+      rule_id: "D051", kind: "session", severity: "medium", confidence: "high",
+      title: "VALORANT is limited by the CPU",
+      evidence: [ev("time CPU-bound", 96.9, "%"), ev("seconds judged", 1466, "s")],
+      explanation: "The graphics card waited on the CPU for much of the session, so CPU time is what matters. Background programs and power limits cost the most here.",
+      remedy: { kind: "action", actions: [{ id: "sched.background_ecoqos", params: {} }], steps: ["Check the findings on background programs and CPU limits first", "Lower CPU-heavy settings: view distance, crowd density, physics"] },
+    },
+  ];
+  return { schema: 1, session_id: sessionId, rules_checked: sessionId === null ? ["D002", "D003", "D010", "D012", "D024", "D025", "D026", "D040"] : Array.from({ length: 15 }, (_, i) => `D${i}`), findings: [...session, ...statics] };
 }

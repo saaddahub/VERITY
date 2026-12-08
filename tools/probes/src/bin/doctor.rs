@@ -23,7 +23,10 @@ fn main() {
         .map(|g| g.exe_path)
         .collect();
     let agent = verity_ipc::agent::doctor_facts(&exes);
-    println!("agent facts: {}", serde_json::to_string_pretty(&agent).unwrap());
+    println!(
+        "agent facts: {}",
+        serde_json::to_string_pretty(&agent).unwrap()
+    );
     let p: doctor::DoctorParams = serde_json::from_value(serde_json::json!({
         "session_id": session_id,
         "agent": agent,

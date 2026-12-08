@@ -172,6 +172,7 @@ pub struct VolumeFacts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionFacts {
     pub id: i64,
+    /// The library game's name, or the exe name when it is not in the library.
     pub exe: String,
     /// Full path of the game, when it is in the library.
     pub exe_path: Option<String>,

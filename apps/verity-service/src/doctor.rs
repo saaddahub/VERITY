@@ -96,13 +96,12 @@ fn session(store: &Store, id: i64, games: &[GameRow]) -> Result<SessionFacts, St
     let b = store.bounds(id)?;
     let frames = store.all_frames(id)?;
     let counted = after_warmup(&frames, b.started_qpc, b.qpc_freq, &Thresholds::default());
+    let game = b.game_id.and_then(|gid| games.iter().find(|g| g.id == gid));
     Ok(SessionFacts {
         id,
-        exe_path: b
-            .game_id
-            .and_then(|gid| games.iter().find(|g| g.id == gid))
-            .map(|g| g.exe_path.clone()),
-        exe: row.summary.exe,
+        exe_path: game.map(|g| g.exe_path.clone()),
+        // Findings name the game as the library does ("VALORANT", not its exe).
+        exe: game.map_or(row.summary.exe, |g| g.name.clone()),
         capture_mode: row.summary.capture_mode,
         gpu_adapter: row.summary.gpu_adapter,
         duration_s: row.summary.capture_s,
@@ -241,6 +240,7 @@ mod tests {
         let s = session(&store, id, &games).unwrap();
         assert_eq!(s.frames.len(), 95, "5 s warm-up at 1 frame/s dropped");
         assert_eq!(s.exe_path.as_deref(), Some(r"C:\G\game.exe"));
+        assert_eq!(s.exe, "Game");
         assert_eq!(s.events.len(), 1);
         assert!(session(&store, 999, &games).is_err());
     }

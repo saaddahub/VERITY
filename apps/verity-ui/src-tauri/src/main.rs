@@ -316,6 +316,23 @@ fn security_open() -> Res<()> {
     verity_sys::wsc::open_windows_security().map_err(|e| e.to_string())
 }
 
+/// Doctor's findings: static rules, plus the session's when given. The
+/// per-user facts are read here, in the user's own session.
+#[tauri::command]
+async fn doctor_run(session_id: Option<i64>) -> Res<Value> {
+    let games = call("games.list", json!({})).await?;
+    let facts = tauri::async_runtime::spawn_blocking(move || {
+        verity_ipc::agent::doctor_facts(&verity_ipc::agent::game_exes(&games))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    call(
+        "doctor.run",
+        json!({ "session_id": session_id, "agent": facts }),
+    )
+    .await
+}
+
 #[tauri::command]
 async fn story_get(id: i64) -> Res<Value> {
     call("story.get", json!({ "id": id })).await
@@ -488,6 +505,7 @@ fn main() {
             games_remove,
             games_answer,
             story_get,
+            doctor_run,
             story_export,
             security_status,
             scan_start,

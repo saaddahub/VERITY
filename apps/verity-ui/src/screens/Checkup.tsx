@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
 import { CheckList, FrameThumb, GameArt, gameFor, hasArt, initials, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Trace } from "./Trace.tsx";
-import { api, type HitchGroup, type SessionRow, type SystemInfo, type Trace as TraceData } from "../api.ts";
+import { Findings } from "./Findings.tsx";
+import { api, type DoctorReport, type HitchGroup, type SessionRow, type SystemInfo, type Trace as TraceData } from "../api.ts";
+import type { Check } from "../checks.ts";
 
 const tidy = (s: string) => s.replace(/\(R\)|\(TM\)/g, "").replace(/\s+/g, " ").trim();
 const length = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.round((s % 3600) / 60)}m` : s >= 60 ? `${Math.round(s / 60)} min` : `${s.toFixed(0)} s`);
@@ -103,6 +105,39 @@ function playedLine(exePath: string, sessions: SessionRow[]): string {
   return `${mine.length} ${mine.length === 1 ? "session" : "sessions"}${fps}`;
 }
 
+/** Doctor over this PC and the last session. An older service without
+ *  Doctor falls back to the quick checks the app computes itself. */
+function HomeDoctor({ lastId, rows, go }: { lastId: number | undefined; rows: Check[]; go: (p: Page) => void }) {
+  const [report, setReport] = useState<DoctorReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(() => {
+    api.doctor(lastId).then(setReport, (e) => setError(String(e)));
+  }, [lastId]);
+  useEffect(run, [run]);
+  if (error) {
+    const attention = rows.filter((r) => r.mark === "look" || r.mark === "fix").length;
+    return (
+      <section className="widget" aria-labelledby="checks-h">
+        <h3 id="checks-h">
+          Checks
+          <small>{attention === 0 ? "All clear" : `${attention} to look at`}</small>
+        </h3>
+        <CheckList rows={rows} />
+        <p className="hint">Restart the Verity service from this version to get the full checkup.</p>
+      </section>
+    );
+  }
+  return (
+    <Findings
+      title="Checkup"
+      findings={report?.findings ?? null}
+      checked={report?.rules_checked.length ?? 0}
+      onFixed={run}
+      openChanges={() => go({ name: "changes" })}
+    />
+  );
+}
+
 export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
   if (data.service?.state !== "running") return <ServiceGate data={data} />;
   if (data.error) return <p className="error-text">{data.error}</p>;
@@ -114,7 +149,6 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
   const v = last ? verdict(last) : null;
   const [before, after] = v ? v.headline.split(/ but /) : [];
   const games = data.games ?? [];
-  const attention = rows.filter((r) => r.mark === "look" || r.mark === "fix").length;
 
   return (
     <>
@@ -251,13 +285,7 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
         </div>
 
         <aside className="home-side">
-          <section className="widget" aria-labelledby="checks-h">
-            <h3 id="checks-h">
-              Checks
-              <small>{attention === 0 ? "All clear" : `${attention} to look at`}</small>
-            </h3>
-            <CheckList rows={rows} />
-          </section>
+          <HomeDoctor lastId={last?.id} rows={rows} go={go} />
           <ThisPc info={data.info} />
         </aside>
       </div>

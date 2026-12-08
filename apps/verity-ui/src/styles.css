@@ -472,7 +472,7 @@ button.chip[disabled] { opacity: 0.5; cursor: not-allowed; background: none; }
 .tile .title { font: 700 14px/1.25 var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .sub { font-size: 12px; color: var(--ink-3); display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
 
-.widget { background: var(--sheet); border-radius: var(--r-l); padding: 16px; display: grid; gap: 12px; }
+.widget { background: var(--sheet); border-radius: var(--r-l); padding: 16px; display: grid; gap: 12px; align-content: start; }
 .widget h3 { margin: 0; font: 700 14px/1.2 var(--head); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .widget h3 small { font: 500 12px/1 var(--text); color: var(--ink-3); }
 .clist { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
@@ -482,6 +482,23 @@ button.chip[disabled] { opacity: 0.5; cursor: not-allowed; background: none; }
 .clist b { font-weight: 600; font-size: 13px; }
 .clist b span { color: var(--ink-3); font-weight: 500; margin-left: 6px; font-variant-numeric: tabular-nums; }
 .clist p { grid-column: 2; margin: 0; color: var(--ink-3); font-size: 12px; text-wrap: pretty; }
+/* Doctor findings: a check row that opens to its evidence and fix. */
+.findings .finding { align-items: start; }
+.findings .finding > .dot { margin-top: 6px; }
+.finding-head { all: unset; cursor: pointer; display: grid; gap: 2px; border-radius: var(--r-s); }
+.finding-head b { font-weight: 600; font-size: 13px; text-wrap: pretty; }
+.finding-head:hover b { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 3px; }
+.finding-num { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.finding-body { grid-column: 2; display: grid; gap: 10px; padding-top: 6px; }
+.clist .finding-body > * { grid-column: 1 / -1; }
+.finding-body p { margin: 0; color: var(--ink-2); font-size: 12.5px; text-wrap: pretty; }
+.finding-ev { margin: 0; display: grid; gap: 4px; }
+.finding-ev div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.finding-ev dt { color: var(--ink-3); }
+.finding-ev dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finding-steps { margin: 0; padding-left: 16px; display: grid; gap: 2px; color: var(--ink-2); font-size: 12.5px; }
+.finding-consent { display: grid; gap: 8px; justify-items: start; }
+.finding-body .finding-meta { color: var(--ink-3); font-size: 11px; }
 .kv { display: grid; gap: 10px; margin: 0; }
 .kv div { display: grid; gap: 1px; }
 .kv dt { font-size: 12px; color: var(--ink-3); }
