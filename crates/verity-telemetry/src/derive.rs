@@ -433,7 +433,11 @@ mod tests {
                     ac,
                 );
                 // Plugged in from 11 s, but the battery falls 80 -> 77 by the end.
-                x.battery_pct = Some(if i < 40 { 81 } else { 80 - ((i - 40) / 90) as u8 });
+                x.battery_pct = Some(if i < 40 {
+                    81
+                } else {
+                    80 - ((i - 40) / 90) as u8
+                });
                 x
             })
             .collect();
@@ -460,7 +464,9 @@ mod tests {
             x.battery_pct = Some(80);
         }
         s[399].battery_pct = Some(79);
-        assert!(!session_stats(&s, 7, FREQ).iter().any(|e| e.kind == "ac_drain"));
+        assert!(!session_stats(&s, 7, FREQ)
+            .iter()
+            .any(|e| e.kind == "ac_drain"));
         assert!(session_stats(&[], 7, FREQ).is_empty());
     }
 
