@@ -2,6 +2,7 @@
 //! that records every change before making it, and the session runner that
 //! applies a profile's actions and puts everything back.
 
+pub mod anticheat;
 pub mod catalog;
 pub mod exclude;
 #[cfg(test)]
