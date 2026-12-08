@@ -631,6 +631,14 @@ impl ActionSys for WinActionSys {
         }
         Ok(())
     }
+
+    fn service_running(&self, name: &str) -> Result<Option<bool>, OsError> {
+        crate::services::is_running(name)
+    }
+
+    fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError> {
+        crate::services::set_running(name, run)
+    }
 }
 
 #[cfg(test)]

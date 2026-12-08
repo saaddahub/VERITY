@@ -55,4 +55,5 @@ features = [
     "Win32_Media_Audio",
     "Win32_System_Ioctl",
     "Win32_System_IO",
+    "Win32_System_Services",
 ]

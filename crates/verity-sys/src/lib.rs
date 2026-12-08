@@ -16,6 +16,7 @@ pub mod pipe;
 pub mod process;
 pub mod restore;
 mod security;
+pub mod services;
 pub mod shellops;
 pub mod story_sampler;
 mod system;

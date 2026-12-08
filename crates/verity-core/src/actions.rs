@@ -112,6 +112,13 @@ pub trait ActionSys: Send + Sync {
     fn display_modes(&self, device: &str) -> Result<Vec<DisplayMode>, OsError>;
     /// Tests the mode first, then applies it and saves it for the user.
     fn set_display_hz(&self, device: &str, hz: u32) -> Result<(), OsError>;
+
+    /// Whether a service is running (or starting); None when it is not
+    /// installed. Callers pass only names from a compiled-in allowlist.
+    fn service_running(&self, name: &str) -> Result<Option<bool>, OsError>;
+    /// Stops or starts a service and waits until it gets there. Its start
+    /// type is never touched.
+    fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
