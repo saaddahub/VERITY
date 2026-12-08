@@ -26,6 +26,8 @@ struct State {
     memory: Option<verity_core::actions::MemoryLists>,
     purges: usize,
     ifeo: HashMap<String, u32>,
+    /// Priority class and memory priority per pid; Normal and 5 when unset.
+    prio: HashMap<u32, (u32, u32)>,
 }
 
 #[derive(Default)]
@@ -87,6 +89,17 @@ impl FakeSys {
     }
     pub fn ifeo(&self, exe: &str) -> Option<u32> {
         self.s().ifeo.get(&exe.to_ascii_lowercase()).copied()
+    }
+    /// (priority class, memory priority) of a process.
+    pub fn prio(&self, k: ProcKey) -> (u32, u32) {
+        self.s()
+            .prio
+            .get(&k.pid)
+            .copied()
+            .unwrap_or((verity_core::actions::NORMAL_PRIORITY, 5))
+    }
+    pub fn set_prio(&self, k: ProcKey, class: u32, memory: u32) {
+        self.s().prio.insert(k.pid, (class, memory));
     }
     pub fn purges(&self) -> usize {
         self.s().purges
@@ -159,6 +172,27 @@ impl ActionSys for FakeSys {
     fn set_default_cpu_sets(&self, p: ProcKey, sets: &[u32]) -> Result<(), ProcError> {
         self.live(p)?;
         self.s().procs.get_mut(&p.pid).unwrap().2 = sets.to_vec();
+        Ok(())
+    }
+    fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError> {
+        self.live(p)?;
+        Ok(self.prio(p).0)
+    }
+    fn set_priority_class(&self, p: ProcKey, class: u32) -> Result<(), ProcError> {
+        self.live(p)?;
+        assert!(verity_core::actions::settable_priority(class), "{class:#x}");
+        let m = self.prio(p).1;
+        self.set_prio(p, class, m);
+        Ok(())
+    }
+    fn memory_priority(&self, p: ProcKey) -> Result<u32, ProcError> {
+        self.live(p)?;
+        Ok(self.prio(p).1)
+    }
+    fn set_memory_priority(&self, p: ProcKey, priority: u32) -> Result<(), ProcError> {
+        self.live(p)?;
+        let c = self.prio(p).0;
+        self.set_prio(p, c, priority);
         Ok(())
     }
     fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError> {

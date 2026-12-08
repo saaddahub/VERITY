@@ -18,7 +18,7 @@ pub const SESSION_ORDER: [&str; 5] = [
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 11] {
+pub fn all() -> [&'static dyn Action; 12] {
     [
         &PowerOverlay,
         &ServicePause,
@@ -31,6 +31,7 @@ pub fn all() -> [&'static dyn Action; 11] {
         &DxGlobal,
         &StartupDisable,
         &IfeoPriority,
+        &crate::rules::RuleApply,
     ]
 }
 
@@ -38,7 +39,7 @@ pub fn find(id: &str) -> Option<&'static dyn Action> {
     all().into_iter().find(|a| a.info().id == id)
 }
 
-fn na(why: impl Into<String>) -> ActionError {
+pub(crate) fn na(why: impl Into<String>) -> ActionError {
     ActionError::NotApplicable(why.into())
 }
 
@@ -308,7 +309,7 @@ pub struct ProcParams {
 }
 
 impl ProcParams {
-    fn key(&self) -> ProcKey {
+    pub(crate) fn key(&self) -> ProcKey {
         ProcKey {
             pid: self.pid,
             created: self.created,
@@ -386,7 +387,7 @@ static ECOQOS: ActionInfo = ActionInfo {
     undo: "Each app is put back when the game closes, unless it changed the setting itself.",
 };
 
-fn eco_on(t: Throttle) -> bool {
+pub(crate) fn eco_on(t: Throttle) -> bool {
     t.control & EXECUTION_SPEED != 0 && t.state & EXECUTION_SPEED != 0
 }
 
@@ -455,7 +456,7 @@ struct SetsSnap {
     sets: Vec<u32>,
 }
 
-fn sorted(mut v: Vec<u32>) -> Vec<u32> {
+pub(crate) fn sorted(mut v: Vec<u32>) -> Vec<u32> {
     v.sort_unstable();
     v
 }

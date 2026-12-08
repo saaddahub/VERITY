@@ -80,7 +80,7 @@ pub const VOICE_CAPTURE: [&str; 30] = [
     "parsecd.exe",
 ];
 
-const SECURITY: [&str; 18] = [
+pub(crate) const SECURITY: [&str; 18] = [
     "msmpeng.exe",
     "mssense.exe",
     "nissrv.exe",
