@@ -22,6 +22,7 @@ struct State {
     startup: Vec<StartupItem>,
     modes: Vec<DisplayMode>,
     current: Option<DisplayMode>,
+    services: HashMap<String, bool>,
 }
 
 #[derive(Default)]
@@ -73,6 +74,10 @@ impl FakeSys {
     }
     pub fn set_efficiency(&self, e: Option<Vec<u32>>) {
         self.s().efficiency = e;
+    }
+    /// Installs (or changes the state of) a service.
+    pub fn set_service(&self, name: &str, running: bool) {
+        self.s().services.insert(name.into(), running);
     }
     pub fn set_power(&self, ac: Option<bool>, overlay: Option<&str>) {
         let mut s = self.s();
@@ -192,6 +197,21 @@ impl ActionSys for FakeSys {
         }
         s.current = Some(DisplayMode { hz, ..cur });
         Ok(())
+    }
+    fn service_running(&self, name: &str) -> Result<Option<bool>, OsError> {
+        Ok(self.s().services.get(name).copied())
+    }
+    fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError> {
+        match self.s().services.get_mut(name) {
+            Some(r) => {
+                *r = run;
+                Ok(())
+            }
+            None => Err(OsError {
+                api: "OpenServiceW",
+                code: 1060,
+            }),
+        }
     }
 }
 

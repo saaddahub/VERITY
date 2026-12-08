@@ -70,11 +70,18 @@ impl SessionRun {
                 run.skip(format!("{id}: not available yet"));
             }
         }
-        if run.enabled.contains(&"power.session_overlay") {
-            if let Some(a) = catalog::find("power.session_overlay") {
+        // Session-wide actions first, in catalog order.
+        for (id, label) in [
+            ("power.session_overlay", "power mode"),
+            ("services.session_pause", "search indexing"),
+        ] {
+            if !run.enabled.contains(&id) {
+                continue;
+            }
+            if let Some(a) = catalog::find(id) {
                 match eng.apply(a, json!({}), &run.txn, "") {
                     Ok(_) => run.applied += 1,
-                    Err(e) => run.skip(format!("power mode: {e}")),
+                    Err(e) => run.skip(format!("{label}: {e}")),
                 }
             }
         }
@@ -201,7 +208,7 @@ mod tests {
     use super::*;
     use crate::catalog::BEST_PERFORMANCE;
     use crate::fake::{FakeSys, MemJournal};
-    use verity_core::actions::{JournalStore, Throttle, EXECUTION_SPEED};
+    use verity_core::actions::{ActionSys, JournalStore, Throttle, EXECUTION_SPEED};
 
     const BALANCED: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -438,5 +445,35 @@ mod tests {
         // The power mode does not depend on the app.
         assert_eq!(sys.overlay().as_deref(), Some(BEST_PERFORMANCE));
         run.end(&eng);
+    }
+
+    #[test]
+    fn search_indexing_pauses_only_when_enabled_and_restarts_at_the_end() {
+        let sys = setup();
+        sys.set_service("WSearch", true);
+        let j = MemJournal::default();
+        let eng = Engine {
+            sys: &sys,
+            journal: &j,
+        };
+        let game = ProcKey {
+            pid: 20,
+            created: 9,
+        };
+        let signals = Signals::default();
+        let run = SessionRun::start(&eng, "a".into(), game, &enabled(), Vec::new(), &signals);
+        assert_eq!(
+            sys.service_running("WSearch").unwrap(),
+            Some(true),
+            "off by default"
+        );
+        run.end(&eng);
+
+        let mut on = enabled();
+        on.push("services.session_pause".into());
+        let run = SessionRun::start(&eng, "b".into(), game, &on, Vec::new(), &signals);
+        assert_eq!(sys.service_running("WSearch").unwrap(), Some(false));
+        run.end(&eng);
+        assert_eq!(sys.service_running("WSearch").unwrap(), Some(true));
     }
 }

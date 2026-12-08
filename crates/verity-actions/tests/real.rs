@@ -260,6 +260,28 @@ fn game_mode() {
     );
 }
 
+/// Elevated: stopping a service needs admin rights.
+#[test]
+#[ignore]
+fn service_pause() {
+    let sys = WinActionSys;
+    let read = || sys.service_running("WSearch").unwrap();
+    if read() != Some(true) {
+        println!(
+            "Windows Search is not running here: {:?}; nothing to test",
+            read()
+        );
+        return;
+    }
+    round_trip(
+        "services.session_pause",
+        json!({}),
+        read,
+        || sys.set_service_running("WSearch", true).unwrap(),
+        || {},
+    );
+}
+
 const DX_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 
 #[test]

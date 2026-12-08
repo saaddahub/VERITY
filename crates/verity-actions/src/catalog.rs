@@ -10,15 +10,17 @@ use verity_core::actions::{
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
 
 /// Session actions in the order a session applies them.
-pub const SESSION_ORDER: [&str; 3] = [
+pub const SESSION_ORDER: [&str; 4] = [
     "power.session_overlay",
+    "services.session_pause",
     "sched.background_ecoqos",
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 8] {
+pub fn all() -> [&'static dyn Action; 9] {
     [
         &PowerOverlay,
+        &ServicePause,
         &EcoQos,
         &CpuSets,
         &GpuPreference,
@@ -128,6 +130,88 @@ fn deferred() -> ActionError {
         "the power mode is put back once the PC is plugged in, so the battery setting is never touched"
             .into(),
     )
+}
+
+/* ---------------- services.session_pause ---------------- */
+
+/// The only services Verity may stop (docs/05-actions.md, allowlist v1).
+pub const PAUSABLE_SERVICES: [&str; 1] = ["WSearch"];
+
+pub struct ServicePause;
+
+static SERVICE_PAUSE: ActionInfo = ActionInfo {
+    id: "services.session_pause",
+    title: "Pause Windows Search indexing while you play",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Stops the Windows Search indexer for the session and starts it again afterwards. Its startup setting is never changed.",
+    why: "Indexing reads the disk and uses the CPU in bursts, which can show up as stutter.",
+    downside: "Search in Start and File Explorer may miss files changed during the session until the indexer catches up.",
+    undo: "The indexer starts again when the game closes.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct ServicesSnap {
+    /// Allowlisted services that were running before the session.
+    running: Vec<String>,
+}
+
+fn running_services(sys: &dyn ActionSys) -> Result<Vec<String>, ActionError> {
+    let mut out = Vec::new();
+    for name in PAUSABLE_SERVICES {
+        if sys.service_running(name)? == Some(true) {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
+}
+
+impl Action for ServicePause {
+    fn info(&self) -> &'static ActionInfo {
+        &SERVICE_PAUSE
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let running = running_services(sys)?;
+        if running.is_empty() {
+            return Err(na("Windows Search indexing is not running"));
+        }
+        Ok(format!(
+            "Stop service {} for the session (start type unchanged)",
+            running.join(", ")
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(ServicesSnap {
+            running: running_services(sys)?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        for name in running_services(sys)? {
+            sys.set_service_running(&name, false)?;
+        }
+        Ok(())
+    }
+    fn applied(&self, sys: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        for name in PAUSABLE_SERVICES {
+            if sys.service_running(name)? == Some(true) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: ServicesSnap = snapshot_of(snap)?;
+        for name in s.running {
+            // Only allowlisted names, whatever the stored snapshot says.
+            if PAUSABLE_SERVICES.contains(&name.as_str()) {
+                sys.set_service_running(&name, true)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /* ---------------- process-targeted: shared ---------------- */
@@ -1160,6 +1244,35 @@ mod tests {
             |s| s.put_reg(GPU_KEY, DX_GLOBAL, RegValue::Str(String::new())),
             |s| s.reg(GPU_KEY, DX_GLOBAL).is_none(),
         );
+    }
+
+    #[test]
+    fn service_pause_round_trip_and_allowlist() {
+        let sys = FakeSys::default();
+        sys.set_service("WSearch", true);
+        round_trip(
+            &sys,
+            "services.session_pause",
+            json!({}),
+            |s| s.set_service("WSearch", true),
+            |s| s.service_running("WSearch").unwrap() == Some(true),
+        );
+        // Not running or not installed: nothing to do.
+        let a = find("services.session_pause").unwrap();
+        sys.set_service("WSearch", false);
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        assert!(matches!(
+            a.plan(&FakeSys::default(), &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        // A tampered snapshot cannot start anything off the allowlist.
+        sys.set_service("Other", false);
+        a.revert(&sys, &json!({}), &json!({"running": ["Other"]}))
+            .unwrap();
+        assert_eq!(sys.service_running("Other").unwrap(), Some(false));
     }
 
     #[test]
