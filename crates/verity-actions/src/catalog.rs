@@ -10,17 +10,19 @@ use verity_core::actions::{
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
 
 /// Session actions in the order a session applies them.
-pub const SESSION_ORDER: [&str; 4] = [
+pub const SESSION_ORDER: [&str; 5] = [
     "power.session_overlay",
     "services.session_pause",
+    "memory.standby_purge",
     "sched.background_ecoqos",
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 9] {
+pub fn all() -> [&'static dyn Action; 10] {
     [
         &PowerOverlay,
         &ServicePause,
+        &StandbyPurge,
         &EcoQos,
         &CpuSets,
         &GpuPreference,
@@ -210,6 +212,83 @@ impl Action for ServicePause {
                 sys.set_service_running(&name, true)?;
             }
         }
+        Ok(())
+    }
+}
+
+/* ---------------- memory.standby_purge ---------------- */
+
+/// Gate: free memory (available minus standby) under this share of RAM...
+const PURGE_FREE_BELOW: f64 = 0.15;
+/// ...while the standby cache holds more than this share.
+const PURGE_STANDBY_ABOVE: f64 = 0.25;
+
+pub struct StandbyPurge;
+
+static STANDBY_PURGE: ActionInfo = ActionInfo {
+    id: "memory.standby_purge",
+    title: "Clear the standby memory cache once at game start, when memory is short",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "When a game starts and free memory is low because the standby cache holds most of it, clears that cache once.",
+    why: "Gives the game free memory straight away instead of waiting for Windows to repurpose cached pages.",
+    downside: "Files and apps you used earlier load from disk again the first time, so the next minutes can be slower.",
+    undo: "Nothing to put back: Windows refills the cache as files are read.",
+};
+
+fn gb(b: u64) -> f64 {
+    b as f64 / f64::from(1u32 << 30)
+}
+
+impl Action for StandbyPurge {
+    fn info(&self) -> &'static ActionInfo {
+        &STANDBY_PURGE
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let m = sys.memory_lists()?;
+        if m.total == 0 {
+            return Err(na("Windows reported no memory size"));
+        }
+        // Windows counts the standby cache inside available memory.
+        let free = m.available.saturating_sub(m.standby);
+        let (free_share, standby_share) = (
+            free as f64 / m.total as f64,
+            m.standby as f64 / m.total as f64,
+        );
+        if free_share >= PURGE_FREE_BELOW || standby_share <= PURGE_STANDBY_ABOVE {
+            return Err(na(format!(
+                "memory is not short: {:.0}% free and {:.0}% standby cache (clears only below {:.0}% free with over {:.0}% standby)",
+                100.0 * free_share,
+                100.0 * standby_share,
+                100.0 * PURGE_FREE_BELOW,
+                100.0 * PURGE_STANDBY_ABOVE
+            )));
+        }
+        Ok(format!(
+            "Clear the standby cache once: {:.1} GB of {:.1} GB (free now {:.1} GB); nothing to put back",
+            gb(m.standby),
+            gb(m.total),
+            gb(free)
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        // For the record only: a cleared cache has nothing to restore.
+        Ok(json!(sys.memory_lists()?))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        if !sys.purge_standby()? {
+            return Err(na("this version of Windows cannot clear the standby cache"));
+        }
+        Ok(())
+    }
+    fn applied(&self, _: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        // One-shot: it stays done, and there is no value anyone could drift.
+        Ok(true)
+    }
+    fn revert(&self, _: &dyn ActionSys, _: &Value, _: &Value) -> Result<(), ActionError> {
         Ok(())
     }
 }
@@ -1273,6 +1352,41 @@ mod tests {
         a.revert(&sys, &json!({}), &json!({"running": ["Other"]}))
             .unwrap();
         assert_eq!(sys.service_running("Other").unwrap(), Some(false));
+    }
+
+    #[test]
+    fn standby_purge_only_when_free_memory_is_short() {
+        const G: u64 = 1 << 30;
+        let sys = FakeSys::default();
+        let a = find("memory.standby_purge").unwrap();
+        // 16 GB, 6 GB available of which 5 GB standby: 1 GB free (6%), 31% standby.
+        sys.set_memory(16 * G, 6 * G, 5 * G);
+        let plan = a.plan(&sys, &json!({})).unwrap();
+        assert!(plan.contains("5.0 GB"), "{plan}");
+        assert_eq!(sys.purges(), 0, "plan changes nothing");
+        let j = MemJournal::default();
+        let e = Engine {
+            sys: &sys,
+            journal: &j,
+        };
+        let row = e.apply(a, json!({}), "t", "").unwrap();
+        assert_eq!(sys.purges(), 1);
+        assert_eq!(
+            e.revert(&j.journal_get(row).unwrap().unwrap()),
+            RevertOutcome::Reverted
+        );
+        assert_eq!(sys.purges(), 1, "nothing to put back");
+        // Plenty free, or little standby: left alone.
+        sys.set_memory(16 * G, 8 * G, 5 * G);
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        sys.set_memory(16 * G, 3 * G, 2 * G);
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
     }
 
     #[test]

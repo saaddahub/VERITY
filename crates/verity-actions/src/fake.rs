@@ -23,6 +23,8 @@ struct State {
     modes: Vec<DisplayMode>,
     current: Option<DisplayMode>,
     services: HashMap<String, bool>,
+    memory: Option<verity_core::actions::MemoryLists>,
+    purges: usize,
 }
 
 #[derive(Default)]
@@ -74,6 +76,16 @@ impl FakeSys {
     }
     pub fn set_efficiency(&self, e: Option<Vec<u32>>) {
         self.s().efficiency = e;
+    }
+    pub fn set_memory(&self, total: u64, available: u64, standby: u64) {
+        self.s().memory = Some(verity_core::actions::MemoryLists {
+            total,
+            available,
+            standby,
+        });
+    }
+    pub fn purges(&self) -> usize {
+        self.s().purges
     }
     /// Installs (or changes the state of) a service.
     pub fn set_service(&self, name: &str, running: bool) {
@@ -212,6 +224,17 @@ impl ActionSys for FakeSys {
                 code: 1060,
             }),
         }
+    }
+    fn memory_lists(&self) -> Result<verity_core::actions::MemoryLists, OsError> {
+        self.s().memory.ok_or_else(|| os("GlobalMemoryStatusEx"))
+    }
+    fn purge_standby(&self) -> Result<bool, OsError> {
+        let mut s = self.s();
+        s.purges += 1;
+        if let Some(m) = &mut s.memory {
+            m.standby = 0;
+        }
+        Ok(true)
     }
 }
 

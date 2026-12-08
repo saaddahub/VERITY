@@ -282,6 +282,31 @@ fn service_pause() {
     );
 }
 
+/// Elevated: verifies the purge mechanism itself (the gate is unit-tested).
+#[test]
+#[ignore]
+fn standby_purge() {
+    let sys = WinActionSys;
+    let before = sys.memory_lists().unwrap();
+    println!("before: {before:?}");
+    if before.standby < 512 << 20 {
+        println!("standby cache under 512 MB; too small to see a purge");
+        return;
+    }
+    assert!(
+        sys.purge_standby().unwrap(),
+        "NtSetSystemInformation missing"
+    );
+    let after = sys.memory_lists().unwrap();
+    println!("after: {after:?}");
+    assert!(
+        after.standby < before.standby / 2,
+        "standby cache did not shrink: {} -> {}",
+        before.standby,
+        after.standby
+    );
+}
+
 const DX_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 
 #[test]

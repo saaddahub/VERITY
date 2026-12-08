@@ -74,6 +74,7 @@ impl SessionRun {
         for (id, label) in [
             ("power.session_overlay", "power mode"),
             ("services.session_pause", "search indexing"),
+            ("memory.standby_purge", "standby cache"),
         ] {
             if !run.enabled.contains(&id) {
                 continue;

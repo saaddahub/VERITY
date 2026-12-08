@@ -2,6 +2,29 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-08 — Phase 2 actions: verified tokens, a fixed purge gate
+
+- **`dx.global_settings` token names verified** in Windows' own binaries on
+  build 26200: `directxdatabasehelper.dll` contains `DirectXUserGlobalSettings`,
+  `SwapEffectUpgradeEnable`, `VRROptimizeEnable` and `AutoHDREnable`; `dxgi.dll`
+  contains `SwapEffectUpgradeEnable`. The real test applied and reverted the
+  value on the laptop (it was not set before and is not set after).
+- **`memory.standby_purge` gate corrected.** The spec said "available memory
+  < 15% and standby > 25%", which can never hold: Windows counts the standby
+  cache inside available memory. The gate is now free memory (available
+  minus standby) < 15% with standby > 25%. On the laptop at the time: 15.7 GB
+  RAM, 5.6 GB available, 4.0 GB standby, so 10.5% free and 25.2% standby.
+  The purge itself needs an elevated or SYSTEM token; unelevated it is refused
+  with `ERROR_NOT_ALL_ASSIGNED` before any call. Still **(verify)** until the
+  admin test `standby_purge` runs.
+- **Session actions can be switched on in the app.** A "During game sessions"
+  section on the Changes screen edits the default profile through the
+  existing `profile.get`/`profile.set` methods. Medium-risk actions carry a
+  label and their downside, and stay off until the user turns them on
+  (`09-safety.md` §5, explicit opt-in).
+- **`services.session_pause` allowlist is compiled in** (`WSearch` only), and
+  revert starts only allowlisted names whatever the stored snapshot says.
+
 ## 2026-12-08 — M2 Doctor built here; facts split between service and app
 
 The owner asked for the milestones that were behind to be finished, so M2 was
