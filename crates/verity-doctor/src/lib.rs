@@ -239,3 +239,89 @@ pub fn report(ctx: &DoctorContext) -> Report {
         findings: evaluate(ctx),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shape documented in docs/04-doctor.md, "JSON".
+    #[test]
+    fn report_json_matches_the_documented_schema() {
+        let f = Finding {
+            rule_id: "D052".into(),
+            kind: RuleKind::Session,
+            severity: Severity::Info,
+            confidence: Confidence::High,
+            title: "t".into(),
+            evidence: vec![
+                Evidence {
+                    name: "frame cap".into(),
+                    value: EvidenceValue::Number(60.0),
+                    unit: "FPS".into(),
+                },
+                Evidence {
+                    name: "power mode".into(),
+                    value: EvidenceValue::Text("Balanced".into()),
+                    unit: String::new(),
+                },
+            ],
+            explanation: "e".into(),
+            remedy: Remedy {
+                kind: RemedyKind::LabSuggestion,
+                actions: vec![ActionRef {
+                    id: "gamemode.enable".into(),
+                    params: serde_json::json!({}),
+                }],
+                steps: vec![],
+            },
+        };
+        let r = Report {
+            schema: SCHEMA_VERSION,
+            session_id: None,
+            rules_checked: vec!["D052".into()],
+            findings: vec![f],
+        };
+        let v = serde_json::to_value(&r).unwrap();
+        let keys = |v: &Value| {
+            let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+            k.sort();
+            k
+        };
+        assert_eq!(
+            keys(&v),
+            ["findings", "rules_checked", "schema", "session_id"]
+        );
+        assert_eq!(v["schema"], 1);
+        assert!(v["session_id"].is_null());
+        let f = &v["findings"][0];
+        assert_eq!(
+            keys(f),
+            [
+                "confidence",
+                "evidence",
+                "explanation",
+                "kind",
+                "remedy",
+                "rule_id",
+                "severity",
+                "title"
+            ]
+        );
+        assert_eq!(
+            (
+                f["kind"].as_str(),
+                f["severity"].as_str(),
+                f["confidence"].as_str()
+            ),
+            (Some("session"), Some("info"), Some("high"))
+        );
+        assert_eq!(f["evidence"][0]["value"], 60.0);
+        assert_eq!(f["evidence"][1]["value"], "Balanced");
+        assert_eq!(keys(&f["evidence"][0]), ["name", "unit", "value"]);
+        assert_eq!(f["remedy"]["kind"], "lab_suggestion");
+        assert_eq!(keys(&f["remedy"]), ["actions", "kind", "steps"]);
+        assert_eq!(keys(&f["remedy"]["actions"][0]), ["id", "params"]);
+        // And it reads back.
+        assert_eq!(serde_json::from_value::<Report>(v).unwrap(), r);
+    }
+}
