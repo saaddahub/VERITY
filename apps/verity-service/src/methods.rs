@@ -58,6 +58,8 @@ pub struct Service {
     scan: Arc<Mutex<crate::security::ScanState>>,
     /// CPU time between two `processes.live` calls.
     cpu: Mutex<crate::rules::CpuSampler>,
+    /// Per-app network use while a client watches (docs/13-network.md).
+    net: crate::net::NetMeter,
 }
 
 /// Most process rules one PC keeps.
@@ -292,6 +294,7 @@ impl Service {
                 maintenance: tokio::sync::Mutex::new(()),
                 scan: Arc::default(),
                 cpu: Mutex::default(),
+                net: crate::net::NetMeter::default(),
             },
             task,
         )
@@ -920,6 +923,13 @@ impl Service {
                     .lock()
                     .map_err(internal)
                     .and_then(|mut c| c.live(&self.store, logical).map_err(internal))
+            }
+            "net.live" => {
+                let net = self.net.clone();
+                tokio::task::spawn_blocking(move || net.live())
+                    .await
+                    .map_err(internal)
+                    .and_then(|r| r.map_err(internal))
             }
             "rules.list" => self.rules_list(None),
             "rules.get" => params::<IdParams>(p).and_then(|i| self.rules_list(Some(i.id))),
