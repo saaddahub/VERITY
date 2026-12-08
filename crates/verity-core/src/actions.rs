@@ -132,6 +132,11 @@ pub trait ActionSys: Send + Sync {
     fn memory_lists(&self) -> Result<MemoryLists, OsError>;
     /// Clears the standby list once. False when this Windows cannot.
     fn purge_standby(&self) -> Result<bool, OsError>;
+
+    /// An exe's `CpuPriorityClass` under Image File Execution Options.
+    fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError>;
+    /// Sets or (None) removes it; the exe name must be a bare file name.
+    fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

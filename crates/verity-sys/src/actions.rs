@@ -647,6 +647,14 @@ impl ActionSys for WinActionSys {
     fn purge_standby(&self) -> Result<bool, OsError> {
         crate::undocumented::purge_standby_list()
     }
+
+    fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError> {
+        crate::ifeo::priority(exe)
+    }
+
+    fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError> {
+        crate::ifeo::set_priority(exe, class)
+    }
 }
 
 #[cfg(test)]
