@@ -4,9 +4,6 @@
 //!
 //! Test tooling: its Win32 calls live here, not in `verity-sys` (see
 //! docs/notes/decisions.md).
-//!
-//! shortcut: `--gpu-load` from docs/11-roadmap.md is not implemented; add it
-//! when M2 (rule D050) needs it.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -18,6 +15,7 @@ use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDeviceAndSwapChain, ID3D11Texture2D, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_MODE_DESC, DXGI_SAMPLE_DESC,
@@ -35,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_QUIT, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
-const USAGE: &str = "usage: framegen [--fps <n> | --uncapped] [--cost-ms <x>]
+const USAGE: &str = "usage: framegen [--fps <n> | --uncapped] [--cost-ms <x>] [--gpu-load <n>]
                 [--hitch-at <s1,s2,...> --hitch-ms <x>] [--hitch-on-event <name>]
                 [--duration <s>] [--log <path>]
 defaults: --fps 60, --duration 10, --log framegen-truth.csv";
@@ -45,6 +43,9 @@ struct Config {
     /// None = uncapped.
     fps: Option<f64>,
     cost_ms: f64,
+    /// Full copies between two 4096x4096 textures per frame: GPU work a
+    /// driver cannot skip, so the frame is GPU-bound once it is large enough.
+    gpu_load: u32,
     hitch_at_s: Vec<f64>,
     hitch_ms: f64,
     /// Named event (Local\ namespace): each signal plants one hitch.
@@ -57,6 +58,7 @@ fn parse(args: &[String]) -> Result<Config, String> {
     let mut c = Config {
         fps: Some(60.0),
         cost_ms: 0.0,
+        gpu_load: 0,
         hitch_at_s: Vec::new(),
         hitch_ms: 50.0,
         hitch_event: None,
@@ -76,6 +78,13 @@ fn parse(args: &[String]) -> Result<Config, String> {
         match flag.as_str() {
             "--fps" => c.fps = Some(num()?),
             "--cost-ms" => c.cost_ms = num()?,
+            "--gpu-load" => {
+                c.gpu_load = value
+                    .parse()
+                    .ok()
+                    .filter(|n| *n <= 1000)
+                    .ok_or_else(|| format!("--gpu-load takes 0 to 1000: {value}"))?;
+            }
             "--hitch-ms" => c.hitch_ms = num()?,
             "--duration" => c.duration_s = num()?,
             "--log" => c.log = value.clone(),
@@ -230,6 +239,30 @@ fn run(c: &Config) -> Result<u64, Box<dyn std::error::Error>> {
         device.CreateRenderTargetView(&back_buffer, None, Some(&mut target))?;
     }
     let target = target.ok_or("no render target view")?;
+    let load = if c.gpu_load > 0 {
+        let tex = D3D11_TEXTURE2D_DESC {
+            Width: 4096,
+            Height: 4096,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            ..Default::default()
+        };
+        let (mut a, mut b) = (None, None);
+        // SAFETY: `tex` is a valid description; out-pointers are valid locals.
+        unsafe {
+            device.CreateTexture2D(&tex, None, Some(&mut a))?;
+            device.CreateTexture2D(&tex, None, Some(&mut b))?;
+        }
+        Some((a.ok_or("no texture")?, b.ok_or("no texture")?))
+    } else {
+        None
+    };
 
     let mut freq = 0i64;
     // SAFETY: `freq` is a valid out-parameter.
@@ -295,6 +328,13 @@ fn run(c: &Config) -> Result<u64, Box<dyn std::error::Error>> {
             spin_until(qpc() + ticks(c.cost_ms));
         }
 
+        if let Some((a, b)) = &load {
+            for i in 0..c.gpu_load {
+                let (dst, src) = if i % 2 == 0 { (a, b) } else { (b, a) };
+                // SAFETY: both textures are live, same size and format.
+                unsafe { context.CopyResource(dst, src) };
+            }
+        }
         let shade = (frames % 120) as f32 / 120.0;
         // SAFETY: `target` and `swap_chain` are live COM objects owned by this thread.
         unsafe {
@@ -344,6 +384,7 @@ mod tests {
         assert_eq!(c.cost_ms, 2.5);
         assert_eq!(c.hitch_at_s, [1.0, 2.0, 3.0]);
         assert_eq!(c.hitch_ms, 80.0);
+        assert_eq!(parse(&args("--gpu-load 40")).unwrap().gpu_load, 40);
     }
 
     #[test]
@@ -353,6 +394,8 @@ mod tests {
         assert!(parse(&args("--fps 0")).is_err());
         assert!(parse(&args("--nope 1")).is_err());
         assert!(parse(&args("--hitch-at 1,x")).is_err());
+        assert!(parse(&args("--gpu-load -1")).is_err());
+        assert!(parse(&args("--gpu-load 5000")).is_err());
         assert!(parse(&args("--hitch-on-event bad/name")).is_err());
         assert_eq!(
             parse(&args("--hitch-on-event vt-1"))
