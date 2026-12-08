@@ -41,9 +41,12 @@ function Row({ f, catalog, onFixed, openChanges }: { f: Finding; catalog: Action
   return (
     <li className="finding">
       <span className={`dot ${mark}`} role="img" aria-label={severityLabel[f.severity]} />
-      <button className="finding-head" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <button className="finding-head" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
         <b>{f.title}</b>
-        {head && <span className="finding-num">{evidenceText(head)}</span>}
+        <span className="finding-num">
+          {severityLabel[f.severity]}
+          {head && ` · ${evidenceText(head)}`}
+        </span>
       </button>
       {open && (
         <div className="finding-body" id={id}>
@@ -84,13 +87,11 @@ function Row({ f, catalog, onFixed, openChanges }: { f: Finding; catalog: Action
               </button>
             </div>
           )}
-          {fix.note && (
-            <p className="hint" role="status">
-              {fix.note}
-            </p>
-          )}
+          <p className="hint finding-status" role="status">
+            {fix.note}
+          </p>
           <p className="finding-meta">
-            {f.rule_id} · {severityLabel[f.severity]} · {f.confidence} confidence
+            {f.rule_id} · {f.confidence} confidence
           </p>
         </div>
       )}

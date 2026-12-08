@@ -42,7 +42,8 @@ body {
   overflow: hidden;
 }
 ::selection { background: color-mix(in srgb, var(--spot) 45%, transparent); color: var(--ink); }
-:focus-visible { outline: 2px solid var(--spot); outline-offset: 2px; border-radius: var(--r-s); }
+/* :root raises specificity so controls styled with `all: unset` keep the ring. */
+:root :focus-visible { outline: 2px solid var(--spot); outline-offset: 2px; border-radius: var(--r-s); }
 * { scrollbar-width: thin; scrollbar-color: var(--raised) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--raised); border-radius: 10px; border: 2px solid var(--ground); }
@@ -499,6 +500,8 @@ button.chip[disabled] { opacity: 0.5; cursor: not-allowed; background: none; }
 .finding-steps { margin: 0; padding-left: 16px; display: grid; gap: 2px; color: var(--ink-2); font-size: 12.5px; }
 .finding-consent { display: grid; gap: 8px; justify-items: start; }
 .finding-body .finding-meta { color: var(--ink-3); font-size: 11px; }
+/* An empty live region stays in the DOM (so its first message is announced) but takes no row. */
+.finding-status:empty { position: absolute; }
 .kv { display: grid; gap: 10px; margin: 0; }
 .kv div { display: grid; gap: 1px; }
 .kv dt { font-size: 12px; color: var(--ink-3); }
