@@ -428,6 +428,66 @@ export const changes = {
   undoAll: () => invoke<unknown>("changes_undo_all"),
 };
 
+/** Process rules (docs/12-process-rules.md). */
+export type Priority = "idle" | "below_normal" | "normal" | "above_normal";
+export type MemoryPriority = "very_low" | "low" | "medium" | "below_normal" | "normal";
+export type RuleCpu = { kind: "none" } | { kind: "cpu_sets"; ids: number[] } | { kind: "preset"; name: string };
+export interface Rule {
+  id: number;
+  enabled: boolean;
+  exe: string;
+  cpu: RuleCpu;
+  priority: Priority | null;
+  efficiency: boolean | null;
+  memory_priority: MemoryPriority | null;
+}
+export interface RuleItem {
+  rule: Rule;
+  /** Running processes the rule changed now. */
+  applied: number;
+  paused: string | null;
+}
+export interface LogicalCpu {
+  set_id: number;
+  group: number;
+  index: number;
+  core: number;
+  llc: number;
+  efficiency_class: number;
+}
+export interface CpuPreset {
+  id: string;
+  name: string;
+  what: string;
+  set_ids: number[];
+}
+export interface Topology {
+  logical: number;
+  cores: number;
+  efficiency_classes: number;
+  l3_domains: number;
+  presets: CpuPreset[];
+  cpus: LogicalCpu[];
+}
+export interface LiveProcess {
+  pid: number;
+  name: string;
+  cpu_pct: number | null;
+  priority: Priority | "high" | "realtime";
+  rule: number | null;
+  cpu_sets: number[] | null;
+  excluded: string | null;
+}
+
+export const processes = {
+  topology: () => invoke<Topology>("topology_get"),
+  live: () => invoke<{ processes: LiveProcess[]; logical: number }>("processes_live"),
+  rules: () => invoke<RuleItem[]>("rules_list"),
+  setRule: (rule: Rule) => invoke<{ id: number }>("rules_set", { rule }),
+  enableRule: (id: number, on: boolean) => invoke<RuleItem[]>("rules_enable", { id, on }),
+  deleteRule: (id: number) => invoke<RuleItem[]>("rules_delete", { id }),
+};
+
 export interface AvProduct {
   name: string;
   state: "on" | "off" | "snoozed" | "expired" | "unknown";

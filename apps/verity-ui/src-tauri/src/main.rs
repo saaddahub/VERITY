@@ -256,6 +256,37 @@ async fn profile_set(game_id: Option<i64>, profile: Value) -> Res<Value> {
     .await
 }
 
+/// Process rules (docs/12-process-rules.md). The service validates every rule.
+#[tauri::command]
+async fn topology_get() -> Res<Value> {
+    call("topology.get", json!({})).await
+}
+
+#[tauri::command]
+async fn processes_live() -> Res<Value> {
+    call("processes.live", json!({})).await
+}
+
+#[tauri::command]
+async fn rules_list() -> Res<Value> {
+    call("rules.list", json!({})).await
+}
+
+#[tauri::command]
+async fn rules_set(rule: Value) -> Res<Value> {
+    call("rules.set", json!({ "rule": rule })).await
+}
+
+#[tauri::command]
+async fn rules_enable(id: i64, on: bool) -> Res<Value> {
+    call("rules.enable", json!({ "id": id, "on": on })).await
+}
+
+#[tauri::command]
+async fn rules_delete(id: i64) -> Res<Value> {
+    call("rules.delete", json!({ "id": id })).await
+}
+
 #[tauri::command]
 async fn games_list() -> Res<Value> {
     call("games.list", json!({})).await
@@ -517,6 +548,12 @@ fn main() {
             session_panic,
             profile_get,
             profile_set,
+            topology_get,
+            processes_live,
+            rules_list,
+            rules_set,
+            rules_enable,
+            rules_delete,
             games_list,
             games_scan,
             games_add,

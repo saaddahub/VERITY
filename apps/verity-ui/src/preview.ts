@@ -6,6 +6,9 @@ import type {
   Folder,
   Game,
   JunkCategory,
+  LiveProcess,
+  RuleItem,
+  Topology,
   Health,
   ScanSummary,
   Session,
@@ -363,6 +366,44 @@ function thumbOf(ms: (number | null)[], cols = 96) {
   return { lo, hi };
 }
 
+/* Process rules on the dev laptop's layout: 6 cores, 12 threads, one L3. */
+const topology: Topology = {
+  logical: 12,
+  cores: 6,
+  efficiency_classes: 1,
+  l3_domains: 1,
+  presets: [{ id: "one_thread_per_core", name: "One thread per core", what: "The first thread of each core, so no two of its threads share a core.", set_ids: [256, 258, 260, 262, 264, 266] }],
+  cpus: Array.from({ length: 12 }, (_, i) => ({ set_id: 256 + i, group: 0, index: i, core: Math.floor(i / 2), llc: 0, efficiency_class: 0 })),
+};
+let rules: RuleItem[] = [
+  {
+    rule: { id: 1, enabled: true, exe: "blender.exe", cpu: { kind: "cpu_sets", ids: [264, 265, 266, 267] }, priority: "below_normal", efficiency: null, memory_priority: null },
+    applied: 1,
+    paused: null,
+  },
+  {
+    rule: { id: 2, enabled: true, exe: "framegen.exe", cpu: { kind: "none" }, priority: "above_normal", efficiency: null, memory_priority: null },
+    applied: 0,
+    paused: "This is a game. Rules on games wait until the Lab can prove them; Verity opens no handle to it.",
+  },
+];
+function liveProcs(): LiveProcess[] {
+  const j = () => Math.round(Math.random() * 20) / 10;
+  const p = (pid: number, name: string, cpu: number, o: Partial<LiveProcess> = {}): LiveProcess => ({
+    pid, name, cpu_pct: Math.max(0, Math.round((cpu + j()) * 10) / 10), priority: "normal", rule: null, cpu_sets: null, excluded: null, ...o,
+  });
+  return [
+    p(14820, "blender.exe", 31.4, { priority: "below_normal", rule: 1, cpu_sets: [264, 265, 266, 267] }),
+    p(9804, "chrome.exe", 6.2),
+    p(1180, "dwm.exe", 2.9, { priority: "high", excluded: "a core part of Windows" }),
+    p(7712, "Code.exe", 1.8),
+    p(4620, "MsMpEng.exe", 1.1, { excluded: "a Windows service process" }),
+    p(10412, "Discord.exe", 0.6),
+    p(6028, "explorer.exe", 0.3),
+    p(3316, "OneDrive.exe", 0.1, { priority: "below_normal" }),
+  ];
+}
+
 export async function preview<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   await new Promise((r) => setTimeout(r, 120));
   const id = Number(args?.id);
@@ -406,6 +447,23 @@ export async function preview<T>(cmd: string, args?: Record<string, unknown>): P
       { name: "Ollama.lnk", place: "startup_folder", enabled: true },
     ],
   };
+  if (cmd === "topology_get") return topology as T;
+  if (cmd === "processes_live") return { processes: liveProcs(), logical: 12 } as T;
+  if (cmd === "rules_list") return rules as T;
+  if (cmd === "rules_enable") {
+    rules = rules.map((r) => (r.rule.id === id ? { ...r, rule: { ...r.rule, enabled: Boolean(args?.on) }, applied: args?.on ? 1 : 0 } : r));
+    return rules as T;
+  }
+  if (cmd === "rules_delete") {
+    rules = rules.filter((r) => r.rule.id !== id);
+    return rules as T;
+  }
+  if (cmd === "rules_set") {
+    const r = args?.rule as RuleItem["rule"];
+    const next = { ...r, id: r.id || Math.max(0, ...rules.map((x) => x.rule.id)) + 1 };
+    rules = [...rules.filter((x) => x.rule.id !== next.id), { rule: next, applied: next.enabled ? 1 : 0, paused: null }];
+    return { id: next.id } as T;
+  }
   if (cmd === "profile_get" || cmd === "profile_set") {
     if (cmd === "profile_set") profile = args?.profile as typeof profile;
     return { profile, warnings: [] } as T;
