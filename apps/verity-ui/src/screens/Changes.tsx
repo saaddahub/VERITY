@@ -31,7 +31,7 @@ export function Changes({ data }: { data: Data }) {
     setCatalog(cat);
     setRows(list);
     setStartup(items);
-    const ids = ["gamemode.enable", "display.max_refresh"];
+    const ids = ["gamemode.enable", "display.max_refresh", "dx.global_settings"];
     const got = await Promise.all(ids.map((id) => changes.plan(id).catch((e) => ({ change: null, not_applicable: String(e) }))));
     setPlans(Object.fromEntries(ids.map((id, i) => [id, got[i]])));
   }, []);
@@ -164,6 +164,15 @@ export function Changes({ data }: { data: Data }) {
             button="Use the highest"
             busy={busy}
             onApply={() => apply("display.max_refresh", {}, "Refresh rate")}
+          />
+          <Fix
+            title="Windowed games"
+            what="Borderless and windowed games present like full-screen ones: lower latency, and variable refresh where the screen supports it."
+            plan={plans["dx.global_settings"]}
+            now="Off now"
+            button="Turn on"
+            busy={busy}
+            onApply={() => apply("dx.global_settings", {}, "Windowed games")}
           />
           <div className="chg-row">
             <div>

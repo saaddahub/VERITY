@@ -291,6 +291,7 @@ const changeCatalog = [
   { id: "gpu.preference", title: "Run a game on the high-performance GPU", scope: "persistent", executor: "agent" },
   { id: "display.max_refresh", title: "Highest refresh rate for the display", scope: "persistent", executor: "agent" },
   { id: "gamemode.enable", title: "Turn on Game Mode", scope: "persistent", executor: "agent" },
+  { id: "dx.global_settings", title: "Optimizations for windowed games and variable refresh rate", scope: "persistent", executor: "agent" },
   { id: "startup.disable_item", title: "Stop a program starting with Windows", scope: "persistent", executor: "agent" },
 ].map((a) => ({ risk: "low", needs_reboot: false, default_enabled: false, what: "", why: "", downside: "", undo: "", ...a }));
 const journalRow = (id: number, txn: string, action_id: string, state: string, params: object, executor = "service") => ({
