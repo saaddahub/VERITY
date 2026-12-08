@@ -3918,6 +3918,11 @@ dependencies = [
 [[package]]
 name = "verity-doctor"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verity-core",
+]
 
 [[package]]
 name = "verity-framegen"
