@@ -1,5 +1,6 @@
 //! The 4 Hz sampler behind Frame Story's sampled event kinds
-//! (`cpu_burst`, `gpu_other`, `throttle`, `power_source`).
+//! (`cpu_burst`, `gpu_other`, `throttle`, `power_source`) and the session
+//! stats Doctor reads (`cpu_share`, `on_battery`, `ac_drain`).
 //!
 //! Probed 2026-11-17: wildcard counters pick up processes started after the
 //! query opened on the next collection, so no re-expansion is needed.
@@ -31,6 +32,8 @@ pub struct StorySample {
     pub perf_limit_pct: f32,
     /// None when Windows does not know.
     pub on_ac: Option<bool>,
+    /// Battery charge in percent; None without a battery or when unknown.
+    pub battery_pct: Option<u8>,
 }
 
 pub struct StorySampler {
@@ -145,6 +148,7 @@ impl StorySampler {
                 .and_then(|c| self.value(c))
                 .unwrap_or(f64::NAN) as f32,
             on_ac,
+            battery_pct: (read && ps.BatteryLifePercent <= 100).then_some(ps.BatteryLifePercent),
         })
     }
 }

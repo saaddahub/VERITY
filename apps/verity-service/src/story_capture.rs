@@ -184,6 +184,7 @@ impl StoryCapture {
         }
         let names = self.names.lock().map(|n| n.clone()).unwrap_or_default();
         events.extend(derive::from_samples(&samples, self.game_pid, freq, &names));
+        events.extend(derive::session_stats(&samples, self.game_pid, freq));
         let logs = self.logs.lock().map(|l| l.clone()).unwrap_or_default();
         let (aq, aft) = self.anchor;
         for (s, e, kind, subject) in derive::from_log(&logs, filetime_now()) {
