@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Game, type Notice, type ServiceState, type SessionRow, type SessionStatus, type SystemInfo } from "./api.ts";
+import {
+  api,
+  type Game,
+  type Notice,
+  type ServiceState,
+  type SessionRow,
+  type SessionStatus,
+  type SystemInfo,
+} from "./api.ts";
 import { Icon, Logo, type IconName } from "./ui.tsx";
 import { Checkup } from "./screens/Checkup.tsx";
 import { Sessions } from "./screens/Sessions.tsx";
@@ -9,6 +17,7 @@ import { Storage } from "./screens/Storage.tsx";
 import { Changes } from "./screens/Changes.tsx";
 import { Security } from "./screens/Security.tsx";
 import { Processes } from "./screens/Processes.tsx";
+import { Network } from "./screens/Network.tsx";
 
 export type Page =
   | { name: "checkup" }
@@ -18,7 +27,8 @@ export type Page =
   | { name: "storage" }
   | { name: "changes" }
   | { name: "security" }
-  | { name: "processes" };
+  | { name: "processes" }
+  | { name: "network" };
 
 export interface Data {
   service: ServiceState | null;
@@ -38,7 +48,10 @@ export interface Data {
 /** How often the app asks the service what Session Mode is doing. */
 const POLL_MS = 2000;
 
-const serviceLine: Record<ServiceState["state"], { dot: string; label: string }> = {
+const serviceLine: Record<
+  ServiceState["state"],
+  { dot: string; label: string }
+> = {
   running: { dot: "ok", label: "Service running" },
   stopped: { dot: "look", label: "Service stopped" },
   missing: { dot: "fix", label: "Service not installed" },
@@ -51,13 +64,15 @@ export function App() {
   useEffect(() => {
     const read = () => {
       const [name, id] = location.hash.slice(1).split("/");
-      if (name === "sessions") setPageState({ name, id: id ? Number(id) : undefined });
+      if (name === "sessions")
+        setPageState({ name, id: id ? Number(id) : undefined });
       else if (name === "record") setPageState({ name });
       else if (name === "games") setPageState({ name });
       else if (name === "storage") setPageState({ name });
       else if (name === "changes") setPageState({ name });
       else if (name === "security") setPageState({ name });
       else if (name === "processes") setPageState({ name });
+      else if (name === "network") setPageState({ name });
       else setPageState({ name: "checkup" });
     };
     read();
@@ -65,7 +80,8 @@ export function App() {
     return () => removeEventListener("hashchange", read);
   }, []);
   const setPage = (p: Page) => {
-    location.hash = p.name === "sessions" && p.id !== undefined ? `sessions/${p.id}` : p.name;
+    location.hash =
+      p.name === "sessions" && p.id !== undefined ? `sessions/${p.id}` : p.name;
   };
   const [service, setService] = useState<ServiceState | null>(null);
   const [info, setInfo] = useState<SystemInfo | null>(null);
@@ -79,7 +95,11 @@ export function App() {
     if (status.state !== "running") return;
     try {
       // A fresh scan, not the stored list: games installed or removed since show up now.
-      const [i, s, g] = await Promise.all([api.systemInfo(), api.sessions(), api.gamesScan()]);
+      const [i, s, g] = await Promise.all([
+        api.systemInfo(),
+        api.sessions(),
+        api.gamesScan(),
+      ]);
       setInfo(i);
       setSessions(s);
       setGames(g);
@@ -111,8 +131,14 @@ export function App() {
       const st = await api.sessionStatus(lastNotice.current);
       setSession(st);
       if (st.notices.length === 0) return;
-      lastNotice.current = st.notices.reduce((m, n) => Math.max(m, n.id), lastNotice.current);
-      setAsks((a) => [...a, ...st.notices.filter((n) => n.kind === "ask_game")]);
+      lastNotice.current = st.notices.reduce(
+        (m, n) => Math.max(m, n.id),
+        lastNotice.current,
+      );
+      setAsks((a) => [
+        ...a,
+        ...st.notices.filter((n) => n.kind === "ask_game"),
+      ]);
       setToasts((t) => [...t, ...st.notices].slice(-4));
       if (st.notices.some((n) => n.kind === "session_end")) void refresh();
     } catch {
@@ -141,11 +167,22 @@ export function App() {
     setToasts((t) => t.filter((x) => x.id !== n.id));
     if (n.exe) void api.gamesAnswer(n.exe, answer);
   };
-  const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const dismissToast = useCallback(
+    (id: number) => setToasts((t) => t.filter((x) => x.id !== id)),
+    [],
+  );
 
   const data: Data = {
-    service, info, sessions, games, error, refresh,
-    session, refreshSession: () => void pollSession(), asks, answerAsk,
+    service,
+    info,
+    sessions,
+    games,
+    error,
+    refresh,
+    session,
+    refreshSession: () => void pollSession(),
+    asks,
+    answerAsk,
   };
   const nav: { page: Page["name"]; label: string; icon: IconName }[] = [
     { page: "checkup", label: "Home", icon: "home" },
@@ -155,9 +192,11 @@ export function App() {
     { page: "storage", label: "Storage", icon: "storage" },
     { page: "security", label: "Security", icon: "security" },
     { page: "processes", label: "Processes", icon: "processes" },
+    { page: "network", label: "Network", icon: "network" },
     { page: "changes", label: "Changes", icon: "changes" },
   ];
-  const live = session?.status && session.status.state !== "idle" ? session.status : null;
+  const live =
+    session?.status && session.status.state !== "idle" ? session.status : null;
   const line = service ? serviceLine[service.state] : null;
 
   return (
@@ -181,17 +220,26 @@ export function App() {
           </button>
         ))}
       </nav>
-      <StatusBar service={service} line={line} session={session} live={live} refreshSession={() => void pollSession()} />
+      <StatusBar
+        service={service}
+        line={line}
+        session={session}
+        live={live}
+        refreshSession={() => void pollSession()}
+      />
       <main className="work">
         <div className="work-inner">
           {page.name === "checkup" && <Checkup data={data} go={setPage} />}
-          {page.name === "sessions" && <Sessions data={data} selected={page.id} go={setPage} />}
+          {page.name === "sessions" && (
+            <Sessions data={data} selected={page.id} go={setPage} />
+          )}
           {page.name === "record" && <Record data={data} go={setPage} />}
           {page.name === "games" && <Games data={data} go={setPage} />}
           {page.name === "storage" && <Storage data={data} />}
           {page.name === "changes" && <Changes data={data} />}
           {page.name === "security" && <Security data={data} />}
           {page.name === "processes" && <Processes data={data} />}
+          {page.name === "network" && <Network data={data} />}
         </div>
       </main>
       <Toasts
@@ -199,7 +247,11 @@ export function App() {
         dismiss={dismissToast}
         open={(n) => {
           dismissToast(n.id);
-          setPage(n.kind === "ask_game" ? { name: "games" } : { name: "sessions", id: n.session_id });
+          setPage(
+            n.kind === "ask_game"
+              ? { name: "games" }
+              : { name: "sessions", id: n.session_id },
+          );
         }}
       />
     </div>
@@ -237,11 +289,16 @@ function StatusBar({
   const ready = service?.state === "running" && session !== null;
   return (
     <header className="topbar" aria-label="Status">
-      <span className={`chip${live ? " live" : ""}`} role="status" aria-live="polite">
+      <span
+        className={`chip${live ? " live" : ""}`}
+        role="status"
+        aria-live="polite"
+      >
         {live ? <span className="dot rec" /> : <Icon name="games" />}
         {live ? (
           <span>
-            {live.state === "active" ? "Recording" : "Starting"} <b>{live.game.name}</b>
+            {live.state === "active" ? "Recording" : "Starting"}{" "}
+            <b>{live.game.name}</b>
           </span>
         ) : enabled ? (
           "Waiting for a game"
@@ -280,24 +337,44 @@ function StatusBar({
 }
 
 /** Session start and end notices, bottom right. They leave by themselves after a while. */
-function Toasts({ items, dismiss, open }: { items: Notice[]; dismiss: (id: number) => void; open: (n: Notice) => void }) {
+function Toasts({
+  items,
+  dismiss,
+  open,
+}: {
+  items: Notice[];
+  dismiss: (id: number) => void;
+  open: (n: Notice) => void;
+}) {
   useEffect(() => {
     if (items.length === 0) return;
     const oldest = items[0];
-    const timer = setTimeout(() => dismiss(oldest.id), oldest.kind === "info" ? 6000 : 12000);
+    const timer = setTimeout(
+      () => dismiss(oldest.id),
+      oldest.kind === "info" ? 6000 : 12000,
+    );
     return () => clearTimeout(timer);
   }, [items, dismiss]);
   return (
     <div className="toasts" role="status" aria-live="polite">
       {items.map((n) => (
         <div key={n.id} className={`toast ${n.kind}`}>
-          <p>{n.kind === "ask_game" ? `Is ${n.exe} a game? Answer on the Games page.` : n.text}</p>
-          {(n.kind === "session_end" && n.session_id !== undefined) || n.kind === "ask_game" ? (
+          <p>
+            {n.kind === "ask_game"
+              ? `Is ${n.exe} a game? Answer on the Games page.`
+              : n.text}
+          </p>
+          {(n.kind === "session_end" && n.session_id !== undefined) ||
+          n.kind === "ask_game" ? (
             <button className="link" onClick={() => open(n)}>
               {n.kind === "ask_game" ? "Answer" : "Open session"}
             </button>
           ) : null}
-          <button className="toast-x" onClick={() => dismiss(n.id)} aria-label="Dismiss">
+          <button
+            className="toast-x"
+            onClick={() => dismiss(n.id)}
+            aria-label="Dismiss"
+          >
             <Icon name="close" />
           </button>
         </div>
