@@ -220,6 +220,25 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
 
+## M11 — Network Control: live meter built, controls not started (2026-12-08)
+
+`net.live` in the service (kernel-network ETW, runs only while the Network
+screen is open, stops 30 s after the last call) and the Network screen: whole-PC
+download and upload now, and per-app down, up and total since the screen
+opened. The screen says plainly that downloads cannot be limited without a
+driver. Scope and reasons: `docs/notes/decisions.md`, 2026-12-08.
+
+**Verified**
+- Decoder unit tests (send, receive, unrelated events, size limit)
+- The Network screen in the browser preview with sample data
+
+**Open**
+- `cargo run -p verity-probes --bin net` (elevated) to confirm the payload
+  layout, then a service reinstall so `net.live` is live in the app
+- Not built: `net.app_upload_limit`, `net.app_dscp`, `net.app_block`,
+  `net.do_background_limit`, gateway latency test
+- `net.qos_nla` may need a reboot: owner's decision first
+
 ## M10 — Process Rules: v1 built, admin checks pending (2026-12-08)
 
 CPU topology and presets, rules stored in the database, the journaled

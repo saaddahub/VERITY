@@ -44,6 +44,19 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   the laptop: Balanced power mode, Game Mode off, missing GPU preferences,
   integrated-GPU session, VALORANT CPU-bound. Admin checks
   (`tools\m2-admin.ps1`) not run yet.
+- **Phase 2 actions** (2026-12-08): `dx.global_settings`, `memory.standby_purge`
+  (gate fixed), `services.session_pause`, strict passive detection,
+  `sched.game_priority_ifeo`, and a "During game sessions" section on Changes.
+  `power.session_scheme` waits for the Lab. Admin checks (`tools\phase2-admin.ps1`)
+  not run yet.
+- **M10 Process Rules v1** (2026-12-08): rules by exe name (CPU sets or preset,
+  priority up to Above normal, efficiency, memory priority), journaled
+  `rule.apply`, service rule engine, Processes screen with live list and core
+  map. Rules on games are paused until the Lab. Admin checks
+  (`tools\m10-admin.ps1`) not run yet.
+- **M11 Network, first slice** (2026-12-08): `net.live` meter (ETW, only while
+  the Network screen is open) and the Network screen. Payload layout still
+  (verify) with the elevated `net` probe. No controls yet.
 - **M3 Actions and journal, complete** (2026-11-26, built here because the
   co-developer's M3 never reached GitHub; owner's call). Seven actions (power
   mode, efficiency mode, efficiency cores, GPU preference, max refresh, Game
@@ -99,17 +112,17 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 
 ## Next (in order)
 
-0. **Owner, elevated:** run `tools\m2-admin.ps1`. It reinstalls the service
-   from this build (which also brings the Security methods, the Phase 1
-   library and the handle-free process list) and runs the Doctor end-to-end
-   checks. Then open Home: the Checkup should show findings instead of the old
-   checks. Also still open: M12's manual check (free space, restore one file)
-   and D003 (set the display to 60 Hz, run `verity doctor`, set it back).
-1. **Phase 2 of the performance programme**, then **M10 Process Rules** and
-   **M11 Network Control** (see "Last session" for how far they got). Phase 3
-   (GPU driver profiles via NVAPI/ADLX, hardware advisor, the Lab) needs owner
-   sign-off per new action before it enters the spec. Doctor rules D030–D034
-   (Frame Story driven) come after.
+0. **Owner, elevated** (one administrator terminal, in this order):
+   `tools\m2-admin.ps1` (reinstalls the service from this build and runs the
+   Doctor checks), `tools\phase2-admin.ps1`, `tools\m10-admin.ps1`, then
+   `cargo run -p verity-probes --bin net` (must print `LAYOUT OK`). Also still
+   open: M12's manual check (free space, restore one file) and D003 (set the
+   display to 60 Hz, run `verity doctor`, set it back).
+1. **M11 controls:** `net.app_upload_limit`, `net.app_dscp`, `net.app_block`,
+   `net.do_background_limit`, gateway latency test. **Ask the owner** about
+   `net.qos_nla` first (may need a reboot). Then Phase 3 (GPU driver
+   profiles, hardware advisor, the Lab), which needs owner sign-off per new
+   action. Doctor rules D030–D034 come after.
 2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
@@ -140,7 +153,9 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 ## Last session (2026-12-08)
 
 Owner away, bypass permissions on, asked to finish the milestones that were
-behind. Built M2 Doctor end to end (crate, service method, CLI, app widgets,
-docs, schema test, elevated e2e test). Then continued with Phase 2 catalog
-actions, M10 and M11 in that order, stopping before anything `CLAUDE.md` says
-to ask the owner about. Branch `m4-m5-session-story`, not pushed.
+behind. Built, in order: M2 Doctor, Phase 2 catalog actions, M10 Process
+Rules v1 and the M11 network meter with its screen. Stopped before anything
+`CLAUDE.md` says to ask about (reboots, new HKLM writes, new catalog actions).
+Every elevated check is still to run (Next, item 0). UI screens were built
+straight in code, without a Figma pass first. Branch `m4-m5-session-story`,
+not pushed.

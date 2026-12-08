@@ -2,6 +2,33 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-08 — M11 Network Control: the meter first, the controls wait
+
+- **`net.live` is built; the controls are not.** The first slice is the
+  per-app meter and the Network screen. Upload limits, DSCP tags, firewall
+  blocks and the Delivery Optimization limit (`net.app_upload_limit`,
+  `net.app_dscp`, `net.app_block`, `net.do_background_limit`) and the gateway
+  latency test come next.
+- **`net.qos_nla` waits for the owner.** DSCP outside a domain needs
+  `"Do not use NLA" = "1"` under `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\QoS`,
+  which may need a reboot **(verify)**. `CLAUDE.md` says to ask before
+  anything that needs a reboot, so it is not built until the owner decides.
+- **The trace runs only while someone watches.** The service starts the
+  `VerityNet` kernel-network session on the first `net.live` call and stops it
+  30 s after the last one; the screen stops asking while the window is hidden.
+  Nothing runs in the background otherwise (lightweight-background rule). A
+  session left behind by a crash is stopped by name when the service starts.
+- **Only names and byte counts.** Events give a pid and a size; the service
+  keeps per-pid totals in memory, turns them into exe names for the reply and
+  stores nothing. No addresses, ports or host names are read or kept.
+- **Payload layout still (verify).** Microsoft-Windows-Kernel-Network
+  (`7dd42a49-5329-4832-8dfd-43d979153a88`, keywords `0x30`), event ids 10/26/42/58
+  for send and 11/27/43/59 for receive, payload starting with PID (u32) then
+  size (u32). Unit tests cover the decoder; `cargo run -p verity-probes --bin net`
+  from an elevated terminal sends 8 MiB over loopback and prints `LAYOUT OK`
+  when the counted bytes are within 5%. Not run yet: this shell is not
+  elevated (`StartTraceW` returns 5).
+
 ## 2026-12-08 — M10 Process Rules v1: what ships, what waits
 
 - **Rules match an exe file name, not a path.** Running processes come from
