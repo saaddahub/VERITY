@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-05
+Last updated: 2026-12-08
 
 ## What Verity is
 
@@ -36,6 +36,14 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.1% lows, stutter (hitch) detection, GPU attribution, SQLite sessions, CSV
   export. Real-game check: Forza Horizon 5, 68.0 FPS average / 40.1 1% low,
   matching the owner's in-game counter.
+- **M2 Doctor, built** (2026-12-08, built here at the owner's request): 15
+  rules (graphics path, power, background CPU, drives, startup, Game Mode,
+  GPU/CPU-bound and frame cap), each with numbers as evidence and a fix where
+  the catalog has one. `verity doctor`, the app's Checkup on Home and "What
+  held this session back" on each session, with "Fix it" buttons. Verified on
+  the laptop: Balanced power mode, Game Mode off, missing GPU preferences,
+  integrated-GPU session, VALORANT CPU-bound. Admin checks
+  (`tools\m2-admin.ps1`) not run yet.
 - **M3 Actions and journal, complete** (2026-11-26, built here because the
   co-developer's M3 never reached GitHub; owner's call). Seven actions (power
   mode, efficiency mode, efficiency cores, GPU preference, max refresh, Game
@@ -91,22 +99,17 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 
 ## Next (in order)
 
-0. **Owner, elevated:** reinstall the service so the new Security methods
-   run (`tools\m3-admin.ps1` reinstalls it from this build), open the Security screen
-   and press "Open Windows Security". M12's manual check is also still open
-   (free space with the suggestions, restore one file). The same reinstall
-   brings the Phase 1 library and the handle-free process list; rerun
-   `tools\m3-admin.ps1` to confirm `actions_e2e` still passes.
-   Next: **Phase 2 of the performance programme**: the approved catalog
-   actions not built yet (`power.session_scheme`, `sched.game_priority`
-   with anti-cheat detection, `sched.game_priority_ifeo`,
-   `services.session_pause`, `memory.standby_purge`, `dx.global_settings`),
-   then **M10 Process Rules** and **M11 Network Control**. Phase 3 (GPU driver
-   profiles via NVAPI/ADLX, hardware advisor, the Lab) needs owner sign-off
-   per new action before it enters the spec.
-1. **M2 Doctor is still the co-developer's** (not on GitHub). M3 is done
-   here: if they push their own M3, reconcile with `crates/verity-actions`
-   rather than keeping two. Then add Frame Story rules D030–D034 to M2.
+0. **Owner, elevated:** run `tools\m2-admin.ps1`. It reinstalls the service
+   from this build (which also brings the Security methods, the Phase 1
+   library and the handle-free process list) and runs the Doctor end-to-end
+   checks. Then open Home: the Checkup should show findings instead of the old
+   checks. Also still open: M12's manual check (free space, restore one file)
+   and D003 (set the display to 60 Hz, run `verity doctor`, set it back).
+1. **Phase 2 of the performance programme**, then **M10 Process Rules** and
+   **M11 Network Control** (see "Last session" for how far they got). Phase 3
+   (GPU driver profiles via NVAPI/ADLX, hardware advisor, the Lab) needs owner
+   sign-off per new action before it enters the spec. Doctor rules D030–D034
+   (Frame Story driven) come after.
 2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
@@ -134,11 +137,10 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-12-01)
+## Last session (2026-12-08)
 
-Performance programme Phase 1 (six more launchers, VALORANT verified; no
-process list or client request opens a game or anti-cheat process). Then the
-art-first app redesign the owner asked for, launcher-free game detection with
-automatic rescans, and the background footprint cuts (window destroyed on
-close, tray only). Owner wants an enterprise, professional register in all
-output. Branch `m4-m5-session-story` is still not pushed or merged.
+Owner away, bypass permissions on, asked to finish the milestones that were
+behind. Built M2 Doctor end to end (crate, service method, CLI, app widgets,
+docs, schema test, elevated e2e test). Then continued with Phase 2 catalog
+actions, M10 and M11 in that order, stopping before anything `CLAUDE.md` says
+to ask the owner about. Branch `m4-m5-session-story`, not pushed.

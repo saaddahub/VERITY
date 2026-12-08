@@ -71,7 +71,7 @@ Spec: `03-telemetry.md` sections 1–3, 6–8. Build `framegen` and `stressors`.
 
 ## M2 — Doctor v1
 
-Spec: `04-doctor.md`. Implement the rule framework and rules D001–D003, D010–D013, D020, D024–D026, D040, D050–D052. Agent-side reads are served by a headless agent mode in the CLI (`verity agent run`) until the UI exists.
+Spec: `04-doctor.md`. Implement the rule framework and rules D001–D003, D010–D013, D020, D024–D026, D040, D050–D052. Agent-side reads (displays, Game Mode, GPU preferences, startup items) are made by the client, the CLI or the app, and sent with `doctor.run` (see `notes/decisions.md`, 2026-12-08).
 
 **Acceptance**
 

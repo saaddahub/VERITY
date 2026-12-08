@@ -66,7 +66,36 @@ Verified on the dev laptop by `apps/verity-cli/tests/record_e2e.rs` (elevated).
 - primary swap chain chosen over the whole capture
 - GPU Engine counter instances fixed when the capture starts
 - database calls run inline on the async runtime
-- framegen has no `--gpu-load` yet (`--hitch-on-event` added in M5)
+
+## M2 — Doctor v1: built, admin checks pending (2026-12-08)
+
+Crate `verity-doctor` (rules D001–D003, D010–D013, D020, D024–D026, D040,
+D050–D052), service method `doctor.run`, `verity doctor [--session] [--json]`,
+the app's Checkup on Home and "What held this session back" on each session.
+
+**Verified**
+- Every rule has fire / near-miss / missing-data unit tests (19 doctor tests,
+  plus the service's context tests); the JSON shape is pinned by
+  `report_json_matches_the_documented_schema` (`docs/04-doctor.md`, "JSON")
+- On the dev laptop through `tools/probes` (`doctor` probe, unelevated, same
+  code as the service, on a copy of the database):
+  - D012 fires (Balanced while plugged in); D040 fires (Game Mode off,
+    `AutoGameModeEnabled=0` confirmed in the registry); D002 fires (3 library
+    games, Intel UHD + RTX 3050 Laptop)
+  - D003 correctly silent (144 of 144 Hz); D026 correctly silent (6 items)
+  - Session 16 (framegen on the Intel UHD): D001 fires with both adapter names
+  - VALORANT sessions: D051 fires, about 97% of windows CPU-bound
+
+**Open**
+- `tools\m2-admin.ps1` (elevated) reinstalls the service and runs
+  `apps/verity-cli/tests/doctor_e2e.rs`: D050 (`--gpu-load 8`), D051
+  (`--cost-ms 19`), D052 (`--fps 60`) and D020 (`stress cpu` beside a
+  session). Not run yet: needs an elevated terminal.
+- D003 with the display set to 60 Hz: manual, owner.
+- Until the service is reinstalled from this build, the app falls back to the
+  old checks on Home.
+- Sessions recorded before 2026-12-08 have no `cpu_share` events, so D020
+  only judges new Session Mode sessions.
 
 ## M3 — Actions and journal: complete (2026-11-26)
 

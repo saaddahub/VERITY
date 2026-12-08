@@ -2,6 +2,39 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-08 — M2 Doctor built here; facts split between service and app
+
+The owner asked for the milestones that were behind to be finished, so M2 was
+built here (the co-developer's M2 never reached GitHub, as with M3).
+
+- **Rules are a function table, not a trait.** `RULES` in
+  `crates/verity-doctor/src/rules.rs` lists `{ id, kind, eval }`; each rule is
+  one plain function over a pure `DoctorContext` of `Option`s. Missing data
+  means the rule does not fire. Same testability, less ceremony.
+- **No `verity agent run`.** The roadmap planned a headless agent for the
+  user-session reads. The CLI and the app already read displays, Game Mode,
+  GPU preferences and startup items themselves (M3's agent actions), so they
+  send those facts with `doctor.run` as `agent`. The service bounds them
+  (500 items, 1 KiB strings, 16 displays) and only echoes them in findings.
+- **Session statistics are stored as events** (`cpu_share`, `on_battery`,
+  `ac_drain`) at the end of each Standard capture, so D010, D011 and D020 read
+  the database instead of raw samples. Frame Story ignores these kinds. Light
+  captures (`verity record`) have none, so those rules stay silent there.
+- **Capped needs a cap rate, not just a steady frame time.** PresentMon's CPU
+  busy time cannot separate a frame limiter's wait from game work: framegen's
+  `--cost-ms 19` (steady CPU work) and `--fps 60` (a limiter) look alike. A
+  steady window is "capped" only when its frame rate sits on a refresh divisor,
+  just under the refresh rate, or at 30, 60 or 120 FPS. Otherwise it falls
+  through to CPU-bound or mixed.
+- **GPU type from vendor and memory.** "Integrated" is an Intel or AMD adapter
+  with under 2 GiB of dedicated memory; D001 and D002 need one integrated and
+  one discrete adapter.
+- **D024 reads Windows' seek-penalty property** (`IOCTL_STORAGE_QUERY_PROPERTY`)
+  on volumes the service listed itself, opened with no access rights.
+- **framegen `--gpu-load <n>`** copies a 64 MiB texture `n` times a frame, for
+  the GPU-bound end-to-end test (uncapped on the RTX 3050 Laptop: 471 frames in
+  3 s at 0, 75 at 10, 27 at 30).
+
 ## 2026-12-01 — Background footprint: the window goes, the tray stays
 
 Owner rule: Verity is a background app and must be light. Measured on the dev
