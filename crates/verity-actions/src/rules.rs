@@ -317,7 +317,7 @@ impl Action for RuleApply {
     /// True while any setting still holds the rule's value.
     fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
         let p: RuleParams = params(v)?;
-        Ok(held(sys, &p)?.iter().any(|h| *h == Some(true)))
+        Ok(held(sys, &p)?.contains(&Some(true)))
     }
     /// Puts back each setting that still holds the rule's value; a setting
     /// someone changed since is kept, and the row is marked superseded.
