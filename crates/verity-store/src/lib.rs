@@ -4,9 +4,11 @@ pub mod codec;
 pub mod events;
 pub mod games;
 pub mod journal;
+pub mod rules;
 
 pub use events::{ScanSession, SessionBounds};
 pub use games::{GameRow, NewGame, SyncResult};
+pub use rules::RuleRow;
 
 use std::path::Path;
 
@@ -15,11 +17,12 @@ use verity_core::metrics::Frame;
 use verity_core::telemetry::{CaptureGap, SessionSummary, SysEvent};
 
 /// Numbered migrations; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     include_str!("migrations/001_initial.sql"),
     include_str!("migrations/002_session_mode.sql"),
     include_str!("migrations/003_journal.sql"),
     include_str!("migrations/004_game_removed.sql"),
+    include_str!("migrations/005_rules.sql"),
 ];
 /// Roughly this much play time per frame chunk.
 const CHUNK_SECONDS: u64 = 10;
