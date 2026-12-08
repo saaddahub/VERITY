@@ -15,5 +15,6 @@ verity-doctor = { path = "../../crates/verity-doctor" }
 verity-store.workspace = true
 verity-actions = { path = "../../crates/verity-actions" }
 verity-ipc.workspace = true
+verity-telemetry.workspace = true
 serde.workspace = true
 tracing.workspace = true
