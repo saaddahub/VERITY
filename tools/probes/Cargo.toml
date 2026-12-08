@@ -10,3 +10,10 @@ verity-sys.workspace = true
 serde_json.workspace = true
 verity-session = { path = "../../crates/verity-session" }
 verity-storage.workspace = true
+# The doctor probe runs the service's doctor module in-process.
+verity-doctor = { path = "../../crates/verity-doctor" }
+verity-store.workspace = true
+verity-actions = { path = "../../crates/verity-actions" }
+verity-ipc.workspace = true
+serde.workspace = true
+tracing.workspace = true

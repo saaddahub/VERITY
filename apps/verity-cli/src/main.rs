@@ -1,6 +1,7 @@
 //! `verity` command-line client.
 
 mod actions;
+mod doctor;
 mod service;
 mod session;
 mod sessions;
@@ -25,7 +26,8 @@ const USAGE: &str = "usage:
   verity profile show [--game <id>] | set [--game <id>] --file profile.json
   verity story show <session> [--json] | export <session> --html <path>
   verity actions list | plan <id> [--param k=v] | apply <id> [--param k=v] [--yes] | revert <journal-id>
-  verity journal list [--open] | revert-all";
+  verity journal list [--open] | revert-all
+  verity doctor [--session <id>] [--json]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,6 +52,7 @@ fn main() -> ExitCode {
         ["story", rest @ ..] => session::story(rest),
         ["actions", rest @ ..] => actions::actions(rest),
         ["journal", rest @ ..] => actions::journal_cmd(rest),
+        ["doctor", rest @ ..] => doctor::doctor(rest),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

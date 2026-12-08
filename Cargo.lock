@@ -3953,10 +3953,16 @@ version = "0.1.0"
 name = "verity-probes"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "tracing",
+ "verity-actions",
  "verity-core",
+ "verity-doctor",
+ "verity-ipc",
  "verity-session",
  "verity-storage",
+ "verity-store",
  "verity-sys",
 ]
 
@@ -3973,6 +3979,7 @@ dependencies = [
  "tracing-subscriber",
  "verity-actions",
  "verity-core",
+ "verity-doctor",
  "verity-ipc",
  "verity-session",
  "verity-storage",
