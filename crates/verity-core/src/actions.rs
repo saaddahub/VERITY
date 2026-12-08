@@ -78,6 +78,15 @@ pub struct StartupItem {
     pub enabled: bool,
 }
 
+/// Physical memory, in bytes. Windows counts the standby cache inside
+/// `available`; free memory is `available - standby`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryLists {
+    pub total: u64,
+    pub available: u64,
+    pub standby: u64,
+}
+
 /// The Windows calls actions make. The service uses the process and power
 /// parts; the user agent uses the registry (current user only) and display parts.
 pub trait ActionSys: Send + Sync {
@@ -119,6 +128,10 @@ pub trait ActionSys: Send + Sync {
     /// Stops or starts a service and waits until it gets there. Its start
     /// type is never touched.
     fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError>;
+
+    fn memory_lists(&self) -> Result<MemoryLists, OsError>;
+    /// Clears the standby list once. False when this Windows cannot.
+    fn purge_standby(&self) -> Result<bool, OsError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

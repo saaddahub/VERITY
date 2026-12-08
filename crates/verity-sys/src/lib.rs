@@ -10,6 +10,7 @@ pub mod etw;
 pub mod evtlog;
 pub mod files;
 pub mod games;
+pub mod memory;
 pub mod paths;
 pub mod pdh;
 pub mod pipe;

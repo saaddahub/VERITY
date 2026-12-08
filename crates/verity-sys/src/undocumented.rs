@@ -176,6 +176,134 @@ fn parse_process_times(raw: &[u8]) -> Vec<(u32, u64)> {
     out
 }
 
+/// `SystemMemoryListInformation` and its `MemoryPurgeStandbyList` command.
+const SYSTEM_MEMORY_LIST_INFORMATION: u32 = 80;
+const MEMORY_PURGE_STANDBY_LIST: u32 = 4;
+
+/// Enables a privilege the token holds for the life of the returned guard,
+/// then puts the token back as it was.
+struct Privilege {
+    token: windows::Win32::Foundation::HANDLE,
+    previous: windows::Win32::Security::TOKEN_PRIVILEGES,
+}
+
+impl Privilege {
+    fn enable(name: windows::core::PCWSTR) -> Result<Self, OsError> {
+        use windows::Win32::Foundation::{GetLastError, ERROR_NOT_ALL_ASSIGNED, HANDLE, LUID};
+        use windows::Win32::Security::{
+            AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES,
+            SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        let mut token = HANDLE::default();
+        // SAFETY: the pseudo-handle of this process; `token` is a valid out-pointer.
+        unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                &mut token,
+            )
+        }
+        .map_err(hresult("OpenProcessToken"))?;
+        let close = |e| {
+            // SAFETY: `token` came from OpenProcessToken and is closed once here.
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(token) };
+            e
+        };
+        let mut luid = LUID::default();
+        // SAFETY: `name` is a NUL-terminated privilege name; `luid` a valid out-pointer.
+        unsafe { LookupPrivilegeValueW(None, name, &mut luid) }
+            .map_err(hresult("LookupPrivilegeValueW"))
+            .map_err(close)?;
+        let want = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Luid: luid,
+                Attributes: SE_PRIVILEGE_ENABLED,
+            }],
+        };
+        let mut previous = TOKEN_PRIVILEGES::default();
+        let mut len = 0u32;
+        // SAFETY: `want` and `previous` are valid, sized TOKEN_PRIVILEGES.
+        unsafe {
+            AdjustTokenPrivileges(
+                token,
+                false,
+                Some(&want),
+                size_of::<TOKEN_PRIVILEGES>() as u32,
+                Some(&mut previous),
+                Some(&mut len),
+            )
+        }
+        .map_err(hresult("AdjustTokenPrivileges"))
+        .map_err(close)?;
+        // Success with ERROR_NOT_ALL_ASSIGNED means the token lacks the privilege.
+        // SAFETY: reads the calling thread's last error.
+        if unsafe { GetLastError() } == ERROR_NOT_ALL_ASSIGNED {
+            return Err(close(OsError {
+                api: "AdjustTokenPrivileges",
+                code: ERROR_NOT_ALL_ASSIGNED.0,
+            }));
+        }
+        Ok(Self { token, previous })
+    }
+}
+
+impl Drop for Privilege {
+    fn drop(&mut self) {
+        use windows::Win32::Security::AdjustTokenPrivileges;
+        // SAFETY: `previous` is the state AdjustTokenPrivileges reported; an
+        // empty one (privilege already enabled) restores nothing.
+        let _ = unsafe {
+            AdjustTokenPrivileges(self.token, false, Some(&self.previous), 0, None, None)
+        };
+        // SAFETY: the token came from OpenProcessToken and is closed once.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.token) };
+    }
+}
+
+/// Clears the standby list once: `NtSetSystemInformation(
+/// SystemMemoryListInformation, MemoryPurgeStandbyList)`, with
+/// `SeProfileSingleProcessPrivilege` enabled only for the call. **(verify)**
+/// on each build: the admin test `standby_purge` checks the standby cache
+/// shrinks.
+///
+/// Returns false when the function is missing or the feature is off; the
+/// action then reports "not applicable" and changes nothing.
+pub fn purge_standby_list() -> Result<bool, OsError> {
+    if !cfg!(feature = "undocumented") {
+        return Ok(false);
+    }
+    type Set = unsafe extern "system" fn(u32, *mut std::ffi::c_void, u32) -> i32;
+    // SAFETY: loads the system copy of ntdll.dll, which every process already
+    // has loaded; it stays loaded, so the function pointer stays valid.
+    let module = unsafe { LoadLibraryExW(w!("ntdll.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+        .map_err(hresult("LoadLibraryExW"))?;
+    let Some(f) = lookup(module, s!("NtSetSystemInformation")) else {
+        return Ok(false);
+    };
+    // SAFETY: the signature is `NTSTATUS (SYSTEM_INFORMATION_CLASS, PVOID, ULONG)`.
+    let set = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(f) };
+    let _privilege = Privilege::enable(w!("SeProfileSingleProcessPrivilege"))?;
+    let mut command = MEMORY_PURGE_STANDBY_LIST;
+    // SAFETY: the input is one ULONG command, as the information class expects.
+    let status = unsafe {
+        set(
+            SYSTEM_MEMORY_LIST_INFORMATION,
+            std::ptr::from_mut(&mut command).cast(),
+            size_of::<u32>() as u32,
+        )
+    };
+    if status < 0 {
+        return Err(OsError {
+            api: "NtSetSystemInformation",
+            code: status as u32,
+        });
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +330,15 @@ mod tests {
         raw.extend(&entry(0, 8, 22)[..40]);
         assert_eq!(parse_process_times(&raw), vec![(4, 11)]);
         assert!(parse_process_times(&[0u8; 10]).is_empty());
+    }
+
+    #[test]
+    fn purge_needs_the_privilege() {
+        // Unelevated the token lacks the privilege, so nothing is cleared.
+        // Elevated runs are the admin test in verity-actions.
+        if let Err(e) = purge_standby_list() {
+            assert_eq!(e.api, "AdjustTokenPrivileges");
+        }
     }
 
     #[test]

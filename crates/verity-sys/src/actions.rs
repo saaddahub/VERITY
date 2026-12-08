@@ -639,6 +639,14 @@ impl ActionSys for WinActionSys {
     fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError> {
         crate::services::set_running(name, run)
     }
+
+    fn memory_lists(&self) -> Result<verity_core::actions::MemoryLists, OsError> {
+        crate::memory::lists()
+    }
+
+    fn purge_standby(&self) -> Result<bool, OsError> {
+        crate::undocumented::purge_standby_list()
+    }
 }
 
 #[cfg(test)]
