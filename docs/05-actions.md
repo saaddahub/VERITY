@@ -121,7 +121,7 @@ Background actions never touch:
 
 | ID | Spec | Scope |
 |---|---|---|
-| `rule.apply` (CPU set, affinity, priority up to Above normal, efficiency, memory priority, I/O priority) | `12-process-rules.md` | Session, process-targeted, applied per matching process |
+| `rule.apply` (CPU set, affinity, priority up to Above normal, efficiency, memory priority, I/O priority) | `12-process-rules.md` | Session, process-targeted, applied per matching process by the rule engine only (`actions.apply` refuses it). v1: CPU sets, priority, efficiency, memory priority; revert is per setting |
 | `sched.restraint` | `12-process-rules.md` | Session, background, off until proven |
 | `net.app_upload_limit`, `net.app_dscp` | `13-network.md` | Persistent or session, machine |
 | `net.app_block` | `13-network.md` | Persistent, machine |

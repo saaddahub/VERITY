@@ -2,6 +2,49 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-08 — M10 Process Rules v1: what ships, what waits
+
+- **Rules match an exe file name, not a path.** Running processes come from
+  the Toolhelp list, which has names only; reading each path would mean
+  opening every process, which `09-safety.md` §2 forbids for listing. One rule
+  per file name; `rules.set` refuses a second.
+- **`when` is always.** "While Session Mode is active" and "while a chosen
+  game runs" are not built yet.
+- **Rules on library games are paused, not applied.** The spec allows a CPU
+  set or Above normal on a game, "Lab first"; without the Lab there is no
+  proof, so a game rule is stored and shown as paused, and the service opens
+  no handle to the game. Applies to every library game, strict passive or not.
+- **Not in v1:** hard affinity (CPU sets cover it and are softer), I/O
+  priority (undocumented, needs a probe), Restraint (needs the Lab to show a
+  gain first, per the spec), "Prove it" (needs M7), the 10 s drift check
+  (drift is found when the rule is turned off, as for every action).
+- **`rules.set`, `rules.enable`, `rules.delete` need an elevated client.**
+  The spec lets a standard user set rules for their own session's apps; the
+  caller's session is not known to the service yet, so v1 treats every rule as
+  machine-wide.
+- **Revert is per setting.** A rule changes up to four settings of one
+  process. When another tool changed one of them since, that one is kept and
+  the others go back; the row is marked `superseded`. Before this, one drifted
+  setting left all four in Verity's state.
+- **Priority is never raised past Above normal, and never touched when it is
+  already High or Realtime** (someone else set it). The set call in
+  `verity-sys` refuses any class but the four allowed ones, so a snapshot can
+  never restore High either.
+- **Memory priority verified.** `SetProcessInformation(ProcessMemoryPriority)`
+  and its `Get` counterpart work on a child process without elevation on
+  Windows 11 build 26300 (real test `rule_apply`).
+- **CPU % for `processes.live` comes from the process snapshot**, never from
+  opening processes: `SYSTEM_PROCESS_INFORMATION` user time (offset 40),
+  kernel time (48) and base priority (72), x64, in the same snapshot as the
+  start times. Verified on build 26300 against this process (CPU time above
+  zero, base priority 8).
+- **Rule applications live in their own journal transactions** (`rule-<id>`).
+  Session Mode's 30 s retry sweep leaves them to the rule engine. Crash
+  recovery reverts them like every session row, then the engine applies the
+  still-enabled rules again. Panic and service stop revert them and do not
+  re-apply to the same process instances; suspend reverts and re-applies after
+  resume.
+
 ## 2026-12-08 — Phase 2 actions: verified tokens, a fixed purge gate
 
 - **`dx.global_settings` token names verified** in Windows' own binaries on

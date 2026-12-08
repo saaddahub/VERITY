@@ -220,6 +220,38 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
 
+## M10 — Process Rules: v1 built, admin checks pending (2026-12-08)
+
+CPU topology and presets, rules stored in the database, the journaled
+`rule.apply` action (CPU sets, priority up to Above normal, efficiency mode,
+memory priority), the service rule engine (applies on process start and to
+running matches; puts back when a rule is turned off or deleted), IPC
+`topology.get`, `processes.live`, `rules.list/get/set/enable/delete`, and the
+Processes screen. Scope limits are in `docs/notes/decisions.md`.
+
+**Verified**
+- `topology.get` on the laptop: 6 cores, 12 threads, one efficiency class, one
+  L3 (unit test against this machine); fake topologies give the hybrid, X3D,
+  equal-dies and SMT presets
+- High and Realtime cannot be written in a rule (schema test); the OS layer
+  refuses them too
+- Real test `rule_apply` (unelevated, a child process): all four settings
+  applied, revert matches the snapshot value by value; drift on the CPU sets
+  is kept and marked `superseded` while the other three go back
+- The Processes screen in the browser preview: rules, presets, live list,
+  editor, narrow width
+
+**Open**
+- `tools\m10-admin.ps1` (elevated) reinstalls the service and runs
+  `rules_e2e`: the rule applies when the app starts, shows in
+  `processes.live`, reverts when off, drift is kept; kill the service while a
+  rule is applied and check crash recovery. Not run yet: needs an elevated
+  terminal. Uses a copy of ping.exe because rules on games wait for the Lab.
+- Not built: Restraint, "Prove it" (M7), I/O priority, affinity, path
+  matching, `when` other than always, rules for standard users
+- Manual: the owner builds a rule for a real app on the Processes screen and
+  undoes it
+
 ## M12 — Storage: built, not complete (2026-11-24)
 
 Verified on the dev laptop in the real app and by probes (`tools/probes`
