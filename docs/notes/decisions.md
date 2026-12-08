@@ -24,6 +24,24 @@ Changes from the spec and why. Newest first.
   (`09-safety.md` §5, explicit opt-in).
 - **`services.session_pause` allowlist is compiled in** (`WSearch` only), and
   revert starts only allowlisted names whatever the stored snapshot says.
+- **Strict passive detection** (`verity-actions::anticheat`), shared by every
+  game-targeted action: the user's switch (`strict_passive` in the game's
+  profile), Riot games (Vanguard), a list of kernel anti-cheat titles,
+  anti-cheat files within three folders above the exe (Easy Anti-Cheat,
+  BattlEye, mhyprot, XIGNCODE, GameGuard, any name containing "anticheat"),
+  and FACEIT or ESEA running. Image-load events are not read yet; the folder
+  check stands in for them because EAC and BattlEye ship their modules beside
+  the game. Every check errs toward leaving the game alone. On the laptop:
+  VALORANT is strict passive, BOMBANANA! Demo and RV There Yet? are not.
+  Vanguard's `vgc.exe` does not by itself make other games strict passive:
+  it runs whenever Vanguard is installed and guards only Riot games.
+- **`sched.game_priority_ifeo` before `sched.game_priority`.** The IFEO
+  variant gives the same Above normal class without Verity ever opening the
+  game's process, so it is built first. The in-session variant, which opens
+  the game with `PROCESS_SET_INFORMATION`, waits until image-load events feed
+  the strict passive check. IFEO is a machine setting, so it needs an elevated
+  client (`verity actions apply sched.game_priority_ifeo --param exe=<game.exe>`
+  from an administrator terminal); the app does not offer it yet.
 
 ## 2026-12-08 — M2 Doctor built here; facts split between service and app
 

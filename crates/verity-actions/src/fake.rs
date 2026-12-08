@@ -25,6 +25,7 @@ struct State {
     services: HashMap<String, bool>,
     memory: Option<verity_core::actions::MemoryLists>,
     purges: usize,
+    ifeo: HashMap<String, u32>,
 }
 
 #[derive(Default)]
@@ -83,6 +84,9 @@ impl FakeSys {
             available,
             standby,
         });
+    }
+    pub fn ifeo(&self, exe: &str) -> Option<u32> {
+        self.s().ifeo.get(&exe.to_ascii_lowercase()).copied()
     }
     pub fn purges(&self) -> usize {
         self.s().purges
@@ -227,6 +231,17 @@ impl ActionSys for FakeSys {
     }
     fn memory_lists(&self) -> Result<verity_core::actions::MemoryLists, OsError> {
         self.s().memory.ok_or_else(|| os("GlobalMemoryStatusEx"))
+    }
+    fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError> {
+        Ok(self.ifeo(exe))
+    }
+    fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError> {
+        let key = exe.to_ascii_lowercase();
+        match class {
+            Some(c) => self.s().ifeo.insert(key, c),
+            None => self.s().ifeo.remove(&key),
+        };
+        Ok(())
     }
     fn purge_standby(&self) -> Result<bool, OsError> {
         let mut s = self.s();

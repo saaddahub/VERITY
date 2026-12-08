@@ -107,7 +107,7 @@ Background actions never touch:
 
 | ID | What it does | Mechanism | Risk | Default |
 |---|---|---|---|---|
-| `sched.game_priority_ifeo` | Sets a per-exe default priority without ever opening the game process | `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exe>\PerfOptions`, `CpuPriorityClass` **(verify)** value mapping | Medium | Off; Lab first |
+| `sched.game_priority_ifeo` | Sets a per-exe default priority without ever opening the game process | `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exe>\PerfOptions`, `CpuPriorityClass` = 6 (Above normal) **(verify: admin test `ifeo_priority` starts a process and reads its class)**. The key path is a constant in `verity-sys::ifeo`; `<exe>` must be a bare file name. The service accepts only a library game outside strict passive mode, and never overrules a priority someone else set. Undo removes the value, and `PerfOptions` and the exe key when nothing else is in them. | Medium | Off; Lab first |
 | `gpu.hags_toggle` | Toggles hardware-accelerated GPU scheduling | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, `HwSchMode`; needs reboot | Medium | Off; Lab long-form only; ask the human |
 
 ### Experimental (off, hidden behind an "experimental" setting, Lab only)

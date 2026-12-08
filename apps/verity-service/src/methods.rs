@@ -196,6 +196,17 @@ fn to_json(v: impl serde::Serialize) -> Result<Value, RpcError> {
 }
 
 /// An executable file name such as `game.exe`: no folders, no drive.
+/// Entry names of a folder; empty when it cannot be read.
+fn list_dir(d: &Path) -> Vec<String> {
+    std::fs::read_dir(d)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn valid_exe_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 260
@@ -621,6 +632,9 @@ impl Service {
                 "changing this for the whole PC needs Verity run as administrator",
             ));
         }
+        if p.id == "sched.game_priority_ifeo" {
+            self.check_priority_target(&p.params)?;
+        }
         let params = if p.params.get("pid").is_some() {
             if session_running(&self.session) {
                 return Err(invalid(
@@ -645,6 +659,44 @@ impl Service {
             .map_err(action_error)?;
         tracing::info!(id, action = %p.id, "action applied on request");
         Ok(json!({ "id": id }))
+    }
+
+    /// `sched.game_priority_ifeo` only for a library game outside strict
+    /// passive mode (docs/09-safety.md §2).
+    fn check_priority_target(&self, params: &Value) -> Result<(), RpcError> {
+        let exe = params["exe"].as_str().unwrap_or_default();
+        let games = self.store()?.games().map_err(store_error)?;
+        let game = games
+            .iter()
+            .find(|g| {
+                Path::new(&g.exe_path)
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(exe))
+            })
+            .ok_or_else(|| invalid(format!("{exe} is not a game in the library")))?;
+        let user_flag = self
+            .store()?
+            .profile(Some(game.id))
+            .map_err(store_error)?
+            .is_some_and(|j| verity_session::profile::load(Some(&j)).strict_passive);
+        let running: Vec<String> = verity_core::actions::ActionSys::processes(&WinActionSys)
+            .map_err(internal)?
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        let why = verity_actions::anticheat::strict_passive(
+            &verity_actions::anticheat::GameFacts {
+                exe_path: &game.exe_path,
+                source: &game.source,
+                user_flag,
+            },
+            list_dir,
+            &running,
+        );
+        match why {
+            Some(why) => Err(invalid(format!("Verity leaves {} alone: {why}", game.name))),
+            None => Ok(()),
+        }
     }
 
     fn action_revert(&self, caller: &Caller, id: i64) -> Result<Value, RpcError> {

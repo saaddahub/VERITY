@@ -37,6 +37,10 @@ pub struct Profile {
     pub extra_exclusions: Vec<String>,
     #[serde(default)]
     pub notes: String,
+    /// The user's "strict passive" switch: Verity never applies a
+    /// game-targeted action to this game (docs/09-safety.md §2).
+    #[serde(default)]
+    pub strict_passive: bool,
 }
 
 impl Default for Profile {
@@ -65,6 +69,7 @@ impl Default for Profile {
             actions,
             extra_exclusions: Vec::new(),
             notes: String::new(),
+            strict_passive: false,
         }
     }
 }

@@ -307,6 +307,59 @@ fn standby_purge() {
     );
 }
 
+/// Elevated: writes under HKLM. Also verifies that class 6 means Above
+/// normal, by starting a copy of ping.exe under a test name.
+#[test]
+#[ignore]
+fn ifeo_priority() {
+    let sys = WinActionSys;
+    let exe = "verity-ifeo-probe.exe";
+    let read = || sys.ifeo_priority(exe).unwrap();
+    assert_eq!(read(), None, "left over from an earlier run");
+    round_trip(
+        "sched.game_priority_ifeo",
+        json!({ "exe": exe }),
+        read,
+        || sys.set_ifeo_priority(exe, Some(2)).unwrap(),
+        || sys.set_ifeo_priority(exe, None).unwrap(),
+    );
+
+    let copy = std::env::temp_dir().join(exe);
+    std::fs::copy(r"C:\Windows\System32\PING.EXE", &copy).unwrap();
+    let j = store();
+    let eng = Engine {
+        sys: &sys,
+        journal: &j,
+    };
+    let a = catalog::find("sched.game_priority_ifeo").unwrap();
+    let r = eng.apply(a, json!({ "exe": exe }), "real", "").unwrap();
+    let mut child = Command::new(&copy)
+        .args(["-n", "4", "127.0.0.1"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_millis(500));
+    let class = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("(Get-Process -Id {}).PriorityClass", child.id()),
+        ])
+        .output()
+        .unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(eng.revert(&row(&j, r)), RevertOutcome::Reverted);
+    let _ = std::fs::remove_file(&copy);
+    assert_eq!(read(), None);
+    assert_eq!(
+        String::from_utf8_lossy(&class.stdout).trim(),
+        "AboveNormal",
+        "CpuPriorityClass {} is not Above normal",
+        catalog::IFEO_ABOVE_NORMAL
+    );
+}
+
 const DX_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
 
 #[test]

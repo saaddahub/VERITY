@@ -18,7 +18,7 @@ pub const SESSION_ORDER: [&str; 5] = [
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 10] {
+pub fn all() -> [&'static dyn Action; 11] {
     [
         &PowerOverlay,
         &ServicePause,
@@ -30,6 +30,7 @@ pub fn all() -> [&'static dyn Action; 10] {
         &GameMode,
         &DxGlobal,
         &StartupDisable,
+        &IfeoPriority,
     ]
 }
 
@@ -870,6 +871,91 @@ impl Action for DxGlobal {
     }
 }
 
+/* ---------------- sched.game_priority_ifeo ---------------- */
+
+/// `CpuPriorityClass` for Above normal. **(verify)** with the admin test
+/// `ifeo_priority`, which starts a process and reads its priority class.
+pub const IFEO_ABOVE_NORMAL: u32 = 6;
+
+pub struct IfeoPriority;
+
+static IFEO_PRIORITY: ActionInfo = ActionInfo {
+    id: "sched.game_priority_ifeo",
+    title: "Start a game at Above normal priority",
+    scope: Scope::Persistent,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Asks Windows to start the game at Above normal CPU priority, through Image File Execution Options. Verity never opens the game's process.",
+    why: "When background work competes for the CPU, the game's threads are scheduled first.",
+    downside: "Background apps, voice chat included, get less CPU while the game is busy. Takes effect the next time the game starts. Never applied to games with anti-cheat.",
+    undo: "Verity can remove the setting at any time; it takes effect at the next launch.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct ExeName {
+    exe: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct IfeoSnap {
+    class: Option<u32>,
+}
+
+impl Action for IfeoPriority {
+    fn info(&self) -> &'static ActionInfo {
+        &IFEO_PRIORITY
+    }
+    fn prepare(&self, _: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
+        let p: ExeName = params(&v)?;
+        // The Windows layer checks the name strictly; this is the plain-words error.
+        if p.exe.contains(['\\', '/', ':', '\0']) || !p.exe.to_ascii_lowercase().ends_with(".exe") {
+            return Err(ActionError::Params(
+                "exe must be a file name like game.exe".into(),
+            ));
+        }
+        Ok(json!(p))
+    }
+    fn plan(&self, sys: &dyn ActionSys, v: &Value) -> Result<String, ActionError> {
+        let p: ExeName = params(v)?;
+        let cur = sys.ifeo_priority(&p.exe)?;
+        if cur == Some(IFEO_ABOVE_NORMAL) {
+            return Err(na("already starts at Above normal priority"));
+        }
+        if let Some(c) = cur {
+            // Someone else chose a priority; Verity does not overrule it.
+            return Err(na(format!(
+                "a priority is already set for {} (class {c})",
+                p.exe
+            )));
+        }
+        Ok(format!(
+            "HKLM\\...\\Image File Execution Options\\{}\\PerfOptions: CpuPriorityClass = {IFEO_ABOVE_NORMAL} (Above normal; was not set)",
+            p.exe
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, v: &Value) -> Result<Value, ActionError> {
+        let p: ExeName = params(v)?;
+        Ok(json!(IfeoSnap {
+            class: sys.ifeo_priority(&p.exe)?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, v: &Value) -> Result<(), ActionError> {
+        let p: ExeName = params(v)?;
+        Ok(sys.set_ifeo_priority(&p.exe, Some(IFEO_ABOVE_NORMAL))?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
+        let p: ExeName = params(v)?;
+        Ok(sys.ifeo_priority(&p.exe)? == Some(IFEO_ABOVE_NORMAL))
+    }
+    fn revert(&self, sys: &dyn ActionSys, v: &Value, snap: &Value) -> Result<(), ActionError> {
+        let p: ExeName = params(v)?;
+        let s: IfeoSnap = snapshot_of(snap)?;
+        Ok(sys.set_ifeo_priority(&p.exe, s.class)?)
+    }
+}
+
 /* ---------------- startup.disable_item ---------------- */
 
 const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
@@ -1387,6 +1473,28 @@ mod tests {
             a.plan(&sys, &json!({})),
             Err(ActionError::NotApplicable(_))
         ));
+    }
+
+    #[test]
+    fn ifeo_priority_round_trip_and_leaves_others_alone() {
+        let sys = FakeSys::default();
+        round_trip(
+            &sys,
+            "sched.game_priority_ifeo",
+            json!({"exe": "game.exe"}),
+            |s| s.set_ifeo_priority("game.exe", Some(2)).unwrap(),
+            |s| s.ifeo("game.exe").is_none(),
+        );
+        let a = find("sched.game_priority_ifeo").unwrap();
+        // A priority someone else set is not overruled.
+        sys.set_ifeo_priority("other.exe", Some(3)).unwrap();
+        assert!(matches!(
+            a.plan(&sys, &json!({"exe": "other.exe"})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        for bad in [r"C:\g\game.exe", "../game.exe", "game.dll"] {
+            assert!(a.prepare(&sys, json!({"exe": bad})).is_err(), "{bad}");
+        }
     }
 
     #[test]
