@@ -56,6 +56,22 @@ pub struct Service {
     maintenance: tokio::sync::Mutex<()>,
     /// The Defender scan running or last run (docs/15-malware-scan.md).
     scan: Arc<Mutex<crate::security::ScanState>>,
+    /// CPU time between two `processes.live` calls.
+    cpu: Mutex<crate::rules::CpuSampler>,
+}
+
+/// Most process rules one PC keeps.
+const MAX_RULES: usize = 200;
+
+#[derive(Deserialize)]
+struct RuleSetParams {
+    rule: Value,
+}
+
+#[derive(Deserialize)]
+struct RuleEnableParams {
+    id: i64,
+    on: bool,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +223,25 @@ fn list_dir(d: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// `rule.apply` runs only from a stored rule, through the rule engine.
+fn refuse_rule_apply(id: &str) -> Result<(), RpcError> {
+    if id == "rule.apply" {
+        return Err(invalid("process rules are set with rules.set"));
+    }
+    Ok(())
+}
+
+fn need_admin(caller: &Caller) -> Result<(), RpcError> {
+    if caller.elevated {
+        Ok(())
+    } else {
+        Err(RpcError::new(
+            FORBIDDEN,
+            "process rules apply to the whole PC, so changing them needs Verity run as administrator",
+        ))
+    }
+}
+
 fn valid_exe_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 260
@@ -256,6 +291,7 @@ impl Service {
                 session,
                 maintenance: tokio::sync::Mutex::new(()),
                 scan: Arc::default(),
+                cpu: Mutex::default(),
             },
             task,
         )
@@ -599,6 +635,7 @@ impl Service {
 
     fn action_plan(&self, p: ActionParams) -> Result<Value, RpcError> {
         let a = action(&p.id)?;
+        refuse_rule_apply(&p.id)?;
         if a.info().executor != Executor::Service {
             return Err(invalid(format!(
                 "{} runs in the app, not the service",
@@ -620,6 +657,7 @@ impl Service {
 
     fn action_apply(&self, caller: &Caller, p: ActionParams) -> Result<Value, RpcError> {
         let a = action(&p.id)?;
+        refuse_rule_apply(&p.id)?;
         if a.info().executor != Executor::Service {
             return Err(invalid(format!(
                 "{} runs in the app, not the service",
@@ -858,9 +896,176 @@ impl Service {
     }
 }
 
+impl Service {
+    /// Process rules, topology and the live process list
+    /// (docs/12-process-rules.md); None for any other method.
+    async fn rules_call(
+        &self,
+        caller: &Caller,
+        method: &str,
+        p: &Value,
+    ) -> Option<Result<Value, RpcError>> {
+        let p = p.clone();
+        Some(match method {
+            "topology.get" => verity_sys::topology::topology()
+                .map_err(internal)
+                .and_then(|t| {
+                    let mut v = to_json(verity_actions::topology::summary(&t))?;
+                    v["cpus"] = to_json(&t.cpus)?;
+                    Ok(v)
+                }),
+            "processes.live" => {
+                let logical = std::thread::available_parallelism().map_or(1, |n| n.get());
+                self.cpu
+                    .lock()
+                    .map_err(internal)
+                    .and_then(|mut c| c.live(&self.store, logical).map_err(internal))
+            }
+            "rules.list" => self.rules_list(None),
+            "rules.get" => params::<IdParams>(p).and_then(|i| self.rules_list(Some(i.id))),
+            "rules.set" => {
+                match params::<RuleSetParams>(p).and_then(|r| self.rule_set(caller, r)) {
+                    Ok(id) => {
+                        self.rules_changed().await;
+                        Ok(json!({ "id": id }))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "rules.enable" => {
+                match params::<RuleEnableParams>(p).and_then(|r| self.rule_enable(caller, r)) {
+                    Ok(()) => {
+                        self.rules_changed().await;
+                        self.rules_list(None)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "rules.delete" => {
+                let r = params::<IdParams>(p).and_then(|i| {
+                    need_admin(caller)?;
+                    self.store()?.delete_rule(i.id).map_err(store_error)
+                });
+                match r {
+                    Ok(()) => {
+                        self.rules_changed().await;
+                        self.rules_list(None)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Tells the rule engine and waits until it has applied or put back.
+    async fn rules_changed(&self) {
+        let (tx, rx) = oneshot::channel();
+        if self.session.tx.send(Msg::RulesChanged(Some(tx))).is_ok() {
+            let _ = tokio::time::timeout(Duration::from_secs(15), rx).await;
+        }
+    }
+
+    /// Every rule (or one), with how many processes it changed now and why
+    /// it waits, if it does.
+    fn rules_list(&self, only: Option<i64>) -> Result<Value, RpcError> {
+        let (rules, games) = {
+            let s = self.store()?;
+            (crate::rules::load(&s), crate::rules::game_exes(&s))
+        };
+        let open = crate::rules::open_rows(&self.store);
+        let items: Vec<Value> = rules
+            .iter()
+            .filter(|r| only.is_none_or(|id| r.id == id))
+            .map(|r| {
+                let txn = crate::rules::txn(r.id);
+                json!({
+                    "rule": r,
+                    "applied": open.iter().filter(|j| j.row.txn_id == txn).count(),
+                    "paused": crate::rules::paused_reason(r, &games),
+                })
+            })
+            .collect();
+        match only {
+            Some(id) => items
+                .into_iter()
+                .next()
+                .ok_or_else(|| RpcError::new(NOT_FOUND, format!("rule {id} not found"))),
+            None => Ok(Value::Array(items)),
+        }
+    }
+
+    fn rule_set(&self, caller: &Caller, p: RuleSetParams) -> Result<i64, RpcError> {
+        need_admin(caller)?;
+        let rule: verity_actions::rules::Rule = params(p.rule)?;
+        rule.validate().map_err(invalid)?;
+        let topo = verity_sys::topology::topology().map_err(internal)?;
+        match &rule.cpu {
+            verity_actions::rules::Cpu::CpuSets { ids } => {
+                if !ids
+                    .iter()
+                    .all(|id| topo.cpus.iter().any(|c| c.set_id == *id))
+                {
+                    return Err(invalid("a CPU set id does not exist on this PC"));
+                }
+            }
+            verity_actions::rules::Cpu::Preset { name } => {
+                if !verity_actions::topology::presets(&topo)
+                    .iter()
+                    .any(|x| x.id == name)
+                {
+                    return Err(invalid(format!("this CPU has no \"{name}\" preset")));
+                }
+            }
+            verity_actions::rules::Cpu::None => {}
+        }
+        let mut s = self.store()?;
+        let others = crate::rules::load(&s);
+        if rule.id != 0 && !others.iter().any(|r| r.id == rule.id) {
+            return Err(RpcError::new(
+                NOT_FOUND,
+                format!("rule {} not found", rule.id),
+            ));
+        }
+        if others
+            .iter()
+            .any(|r| r.id != rule.id && r.exe.eq_ignore_ascii_case(&rule.exe))
+        {
+            return Err(invalid(format!(
+                "{} already has a rule; change that one",
+                rule.exe
+            )));
+        }
+        if rule.id == 0 && others.len() >= MAX_RULES {
+            return Err(invalid(format!("at most {MAX_RULES} rules")));
+        }
+        let body = serde_json::to_string(&rule).map_err(internal)?;
+        let id = s
+            .put_rule((rule.id != 0).then_some(rule.id), rule.enabled, &body)
+            .map_err(store_error)?;
+        tracing::info!(id, "process rule saved");
+        Ok(id)
+    }
+
+    fn rule_enable(&self, caller: &Caller, p: RuleEnableParams) -> Result<(), RpcError> {
+        need_admin(caller)?;
+        let mut s = self.store()?;
+        let row = s
+            .rule(p.id)
+            .map_err(store_error)?
+            .ok_or_else(|| RpcError::new(NOT_FOUND, format!("rule {} not found", p.id)))?;
+        s.put_rule(Some(p.id), p.on, &row.body)
+            .map_err(store_error)?;
+        Ok(())
+    }
+}
+
 impl Handler for Service {
     async fn call(&self, caller: &Caller, method: &str, p: Value) -> Result<Value, RpcError> {
         if let Some(r) = self.actions_call(caller, method, &p).await {
+            return r;
+        }
+        if let Some(r) = self.rules_call(caller, method, &p).await {
             return r;
         }
         match method {
