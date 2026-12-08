@@ -90,7 +90,22 @@ const MAX_SNAPSHOT_BYTES: usize = 64 << 20;
 // documented struct's `Reserved1` bytes, so its offset is undocumented.
 const NEXT_ENTRY: usize = 0;
 const CREATE_TIME: usize = 32;
+const USER_TIME: usize = 40;
+const KERNEL_TIME: usize = 48;
+const BASE_PRIORITY: usize = 72;
 const PROCESS_ID: usize = 80;
+
+/// One process in the system-wide snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapProc {
+    pub pid: u32,
+    /// FILETIME.
+    pub created: u64,
+    /// User plus kernel time, 100 ns units.
+    pub cpu: u64,
+    /// Base priority: 4 idle, 6 below normal, 8 normal, 10 above normal, 13 high, 24 realtime.
+    pub base_priority: i32,
+}
 
 /// Start time (FILETIME, 100 ns since 1601) of every running process, read
 /// from one system-wide snapshot that opens no process:
@@ -101,6 +116,12 @@ const PROCESS_ID: usize = 80;
 /// trusting it. Fallback when this returns None or an error: every start time
 /// is unknown (0), which leaves every process untouched.
 pub fn process_start_times() -> Result<Option<Vec<(u32, u64)>>, OsError> {
+    Ok(process_snapshot()?.map(|v| v.into_iter().map(|p| (p.pid, p.created)).collect()))
+}
+
+/// Start time, CPU time and base priority of every running process, from the
+/// same snapshot as [`process_start_times`]. Opens no process.
+pub fn process_snapshot() -> Result<Option<Vec<SnapProc>>, OsError> {
     if !cfg!(feature = "undocumented") {
         return Ok(None);
     }
@@ -154,7 +175,7 @@ pub fn process_start_times() -> Result<Option<Vec<(u32, u64)>>, OsError> {
 }
 
 /// Walks the snapshot's linked entries; stops at the first malformed one.
-fn parse_process_times(raw: &[u8]) -> Vec<(u32, u64)> {
+fn parse_process_times(raw: &[u8]) -> Vec<SnapProc> {
     let field = |at: usize| -> Option<u64> {
         Some(u64::from_le_bytes(raw.get(at..at + 8)?.try_into().ok()?))
     };
@@ -167,7 +188,17 @@ fn parse_process_times(raw: &[u8]) -> Vec<(u32, u64)> {
             .and_then(|b| b.try_into().ok())
             .map(u32::from_le_bytes),
     ) {
-        out.push((pid as u32, created));
+        out.push(SnapProc {
+            pid: pid as u32,
+            created,
+            cpu: field(at + USER_TIME)
+                .unwrap_or(0)
+                .saturating_add(field(at + KERNEL_TIME).unwrap_or(0)),
+            base_priority: raw
+                .get(at + BASE_PRIORITY..at + BASE_PRIORITY + 4)
+                .and_then(|b| b.try_into().ok())
+                .map_or(0, i32::from_le_bytes),
+        });
         if next == 0 {
             break;
         }
@@ -321,14 +352,19 @@ mod tests {
         let mut raw = entry(256, 0, 0);
         raw.extend(entry(256, 4, 11));
         raw.extend(entry(0, 1234, 99));
-        assert_eq!(parse_process_times(&raw), vec![(0, 0), (4, 11), (1234, 99)]);
+        let got: Vec<_> = parse_process_times(&raw)
+            .iter()
+            .map(|p| (p.pid, p.created))
+            .collect();
+        assert_eq!(got, vec![(0, 0), (4, 11), (1234, 99)]);
     }
 
     #[test]
     fn stops_at_a_truncated_buffer() {
         let mut raw = entry(256, 4, 11);
         raw.extend(&entry(0, 8, 22)[..40]);
-        assert_eq!(parse_process_times(&raw), vec![(4, 11)]);
+        let got = parse_process_times(&raw);
+        assert_eq!((got.len(), got[0].pid, got[0].created), (1, 4, 11));
         assert!(parse_process_times(&[0u8; 10]).is_empty());
     }
 
@@ -348,5 +384,23 @@ mod tests {
         assert!(times
             .iter()
             .any(|&(pid, t)| pid == std::process::id() && t > 0));
+    }
+
+    #[test]
+    fn snapshot_cpu_time_and_priority_match_this_process() {
+        // Burn a little CPU so the time is non-zero.
+        let mut x = 0u64;
+        for i in 0..20_000_000u64 {
+            x = x.wrapping_add(i * i);
+        }
+        assert!(x > 0);
+        let me = process_snapshot()
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.pid == std::process::id())
+            .unwrap();
+        assert!(me.cpu > 0, "{me:?}");
+        assert_eq!(me.base_priority, 8, "{me:?}");
     }
 }
