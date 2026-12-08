@@ -267,6 +267,12 @@ async fn processes_live() -> Res<Value> {
     call("processes.live", json!({})).await
 }
 
+/// Per-app network rates (docs/13-network.md); the service traces only while asked.
+#[tauri::command]
+async fn net_live() -> Res<Value> {
+    call("net.live", json!({})).await
+}
+
 #[tauri::command]
 async fn rules_list() -> Res<Value> {
     call("rules.list", json!({})).await
@@ -554,6 +560,7 @@ fn main() {
             rules_set,
             rules_enable,
             rules_delete,
+            net_live,
             games_list,
             games_scan,
             games_add,

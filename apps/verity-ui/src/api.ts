@@ -17,11 +17,24 @@ export interface Display {
   max_hz: number;
 }
 export interface SystemInfo {
-  windows: { major: number; build: number; ubr: number; display_version: string | null };
-  cpu: { model: string; logical: { kind: "performance" | "efficiency" | "uniform" }[] };
+  windows: {
+    major: number;
+    build: number;
+    ubr: number;
+    display_version: string | null;
+  };
+  cpu: {
+    model: string;
+    logical: { kind: "performance" | "efficiency" | "uniform" }[];
+  };
   gpus: Gpu[];
   displays: Display[];
-  power: { ac_online: boolean | null; battery_present: boolean; charging: boolean; battery_percent: number | null };
+  power: {
+    ac_online: boolean | null;
+    battery_present: boolean;
+    charging: boolean;
+    battery_percent: number | null;
+  };
   power_scheme: { guid: string; name: string | null };
 }
 export interface HitchGroup {
@@ -62,7 +75,9 @@ export interface SessionRow {
   started_utc: string;
   frame_chunks: number;
   hitches: Hitches;
-  summary: Omit<Summary, "stats" | "capture_gaps"> & { stats: Omit<Summary["stats"], "hitch_groups"> };
+  summary: Omit<Summary, "stats" | "capture_gaps"> & {
+    stats: Omit<Summary["stats"], "hitch_groups">;
+  };
 }
 /** One session in full (`session_get`). */
 export interface Session extends SessionRow {
@@ -84,8 +99,21 @@ export interface GameRef {
 }
 export type SessionState =
   | { state: "idle"; enabled: boolean }
-  | { state: "arming"; enabled: boolean; game: GameRef; proc: { pid: number }; frames?: number }
-  | { state: "active"; enabled: boolean; game: GameRef; proc: { pid: number }; frames?: number; exited_at: number | null };
+  | {
+      state: "arming";
+      enabled: boolean;
+      game: GameRef;
+      proc: { pid: number };
+      frames?: number;
+    }
+  | {
+      state: "active";
+      enabled: boolean;
+      game: GameRef;
+      proc: { pid: number };
+      frames?: number;
+      exited_at: number | null;
+    };
 export interface Notice {
   id: number;
   kind: "info" | "session_end" | "ask_game";
@@ -142,7 +170,13 @@ export interface Story {
   unexplained: { in_game_cpu: number; in_game_gpu: number; unknown: number };
   capture_mode: string;
   caveats: string[];
-  groups: { start_qpc: number; end_qpc: number; worst_ms: number; excess_ms: number; class: string }[];
+  groups: {
+    start_qpc: number;
+    end_qpc: number;
+    worst_ms: number;
+    excess_ms: number;
+    class: string;
+  }[];
   pairs_tested: number;
 }
 export interface StoryData {
@@ -250,7 +284,12 @@ export interface Disk {
 }
 export interface Health {
   disks: Disk[];
-  volumes: { letter: string; file_system: string; size: number; free: number }[];
+  volumes: {
+    letter: string;
+    file_system: string;
+    size: number;
+    free: number;
+  }[];
 }
 
 /* ---------- Changes (docs/05-actions.md) ---------- */
@@ -291,7 +330,9 @@ export interface Plan {
   change: string | null;
   not_applicable?: string;
 }
-export type ApplyResult = { status: "applied"; id: number } | { status: "needs_consent"; reason: string };
+export type ApplyResult =
+  | { status: "applied"; id: number }
+  | { status: "needs_consent"; reason: string };
 
 /** Doctor (docs/04-doctor.md): `doctor.run`'s reply. */
 export type Severity = "critical" | "high" | "medium" | "info";
@@ -327,9 +368,13 @@ export type ServiceState =
   | { state: "missing" }
   | { state: "error"; message: string };
 
-const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const inTauri =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+async function invoke<T>(
+  cmd: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
   if (inTauri) {
     const { invoke } = await import("@tauri-apps/api/core");
     return invoke<T>(cmd, args);
@@ -341,27 +386,34 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 export const api = {
   isPreview: !inTauri,
   serviceStatus: () => invoke<ServiceState>("service_status"),
-  serviceSetup: (install: boolean) => invoke<void>("service_setup", { install }),
+  serviceSetup: (install: boolean) =>
+    invoke<void>("service_setup", { install }),
   systemInfo: () => invoke<SystemInfo>("system_info"),
   gpuApps: () => invoke<GpuApp[]>("gpu_apps"),
   record: (pid: number, durationS: number | null) =>
     invoke<{ id: number }>("record", { pid, durationS }),
   sessions: () => invoke<SessionRow[]>("sessions_list"),
   session: (id: number) => invoke<Session>("session_get", { id }),
-  trace: (id: number, chunks: number) => invoke<Trace>("session_trace", { id, chunks }),
-  exportCsv: (id: number, chunks: number) => invoke<string>("export_csv", { id, chunks }),
-  sessionStatus: (since: number) => invoke<SessionStatus>("session_status", { since }),
-  sessionEnable: (on: boolean) => invoke<SessionStatus>("session_enable", { on }),
+  trace: (id: number, chunks: number) =>
+    invoke<Trace>("session_trace", { id, chunks }),
+  exportCsv: (id: number, chunks: number) =>
+    invoke<string>("export_csv", { id, chunks }),
+  sessionStatus: (since: number) =>
+    invoke<SessionStatus>("session_status", { since }),
+  sessionEnable: (on: boolean) =>
+    invoke<SessionStatus>("session_enable", { on }),
   sessionStop: () => invoke<SessionStatus>("session_stop"),
   sessionPanic: () => invoke<SessionStatus>("session_panic"),
   games: () => invoke<Game[]>("games_list"),
   gamesScan: () => invoke<Game[]>("games_scan"),
-  gamesAdd: (exePath: string) => invoke<{ id: number }>("games_add", { exePath }),
+  gamesAdd: (exePath: string) =>
+    invoke<{ id: number }>("games_add", { exePath }),
   gamesRemove: (id: number) => invoke<unknown>("games_remove", { id }),
   gamesAnswer: (exe: string, answer: "game" | "not_game" | "never") =>
     invoke<unknown>("games_answer", { exe, answer }),
   story: (id: number) => invoke<StoryData>("story_get", { id }),
-  doctor: (sessionId?: number) => invoke<DoctorReport>("doctor_run", { sessionId: sessionId ?? null }),
+  doctor: (sessionId?: number) =>
+    invoke<DoctorReport>("doctor_run", { sessionId: sessionId ?? null }),
   storyExport: (id: number) => invoke<string>("story_export", { id }),
   coverArt,
   sessionThumb,
@@ -395,7 +447,9 @@ function coverArt(appid: string, kind: ArtKind): Promise<string | null> {
   if (!hit) {
     hit = inTauri
       ? import("@tauri-apps/api/core")
-          .then(({ invoke }) => invoke<ArrayBuffer>("cover_art", { appid, kind }))
+          .then(({ invoke }) =>
+            invoke<ArrayBuffer>("cover_art", { appid, kind }),
+          )
           .then((buf) => URL.createObjectURL(new Blob([buf])))
           .catch(() => null)
       : Promise.resolve(null);
@@ -409,29 +463,47 @@ function coverArt(appid: string, kind: ArtKind): Promise<string | null> {
 export interface Profile {
   version: number;
   capture_mode: string;
-  actions: Record<string, { enabled: boolean; params?: unknown; proven_by?: number }>;
+  actions: Record<
+    string,
+    { enabled: boolean; params?: unknown; proven_by?: number }
+  >;
   extra_exclusions: string[];
   notes: string;
 }
 
 export const changes = {
   /** The default profile, used by every game without its own. */
-  profile: () => invoke<{ profile: Profile; stored?: boolean }>("profile_get", { gameId: null }),
-  setProfile: (profile: Profile) => invoke<{ profile: Profile; warnings: string[] }>("profile_set", { gameId: null, profile }),
+  profile: () =>
+    invoke<{ profile: Profile; stored?: boolean }>("profile_get", {
+      gameId: null,
+    }),
+  setProfile: (profile: Profile) =>
+    invoke<{ profile: Profile; warnings: string[] }>("profile_set", {
+      gameId: null,
+      profile,
+    }),
   catalog: () => invoke<ActionInfo[]>("changes_catalog"),
   list: () => invoke<JournalRow[]>("changes_list"),
   startupItems: () => invoke<StartupItem[]>("changes_startup_items"),
-  plan: (id: string, params: Record<string, unknown> = {}) => invoke<Plan>("changes_plan", { id, params }),
-  apply: (id: string, params: Record<string, unknown> = {}, proceedWithout = false) =>
-    invoke<ApplyResult>("changes_apply", { id, params, proceedWithout }),
+  plan: (id: string, params: Record<string, unknown> = {}) =>
+    invoke<Plan>("changes_plan", { id, params }),
+  apply: (
+    id: string,
+    params: Record<string, unknown> = {},
+    proceedWithout = false,
+  ) => invoke<ApplyResult>("changes_apply", { id, params, proceedWithout }),
   revert: (id: number) => invoke<unknown>("changes_revert", { id }),
   undoAll: () => invoke<unknown>("changes_undo_all"),
 };
 
 /** Process rules (docs/12-process-rules.md). */
 export type Priority = "idle" | "below_normal" | "normal" | "above_normal";
-export type MemoryPriority = "very_low" | "low" | "medium" | "below_normal" | "normal";
-export type RuleCpu = { kind: "none" } | { kind: "cpu_sets"; ids: number[] } | { kind: "preset"; name: string };
+export type MemoryPriority =
+  "very_low" | "low" | "medium" | "below_normal" | "normal";
+export type RuleCpu =
+  | { kind: "none" }
+  | { kind: "cpu_sets"; ids: number[] }
+  | { kind: "preset"; name: string };
 export interface Rule {
   id: number;
   enabled: boolean;
@@ -481,11 +553,30 @@ export interface LiveProcess {
 
 export const processes = {
   topology: () => invoke<Topology>("topology_get"),
-  live: () => invoke<{ processes: LiveProcess[]; logical: number }>("processes_live"),
+  live: () =>
+    invoke<{ processes: LiveProcess[]; logical: number }>("processes_live"),
   rules: () => invoke<RuleItem[]>("rules_list"),
   setRule: (rule: Rule) => invoke<{ id: number }>("rules_set", { rule }),
-  enableRule: (id: number, on: boolean) => invoke<RuleItem[]>("rules_enable", { id, on }),
+  enableRule: (id: number, on: boolean) =>
+    invoke<RuleItem[]>("rules_enable", { id, on }),
   deleteRule: (id: number) => invoke<RuleItem[]>("rules_delete", { id }),
+};
+
+/** Per-app network use (docs/13-network.md). Rates in bytes per second. */
+export interface NetApp {
+  name: string;
+  up_bps: number;
+  down_bps: number;
+  up_total: number;
+  down_total: number;
+}
+export interface NetLive {
+  apps: NetApp[];
+  since_s: number;
+  lost_events: number;
+}
+export const network = {
+  live: () => invoke<NetLive>("net_live"),
 };
 
 export interface AvProduct {
@@ -506,7 +597,11 @@ export interface SecurityStatus {
     full_scan_days: number | null;
   } | null;
   /** Game sessions of the last 30 days during which Defender scanned (Frame Story). */
-  game_scans: { session_id: number; started_utc: string; game: string | null }[];
+  game_scans: {
+    session_id: number;
+    started_utc: string;
+    game: string | null;
+  }[];
 }
 
 export interface Threat {
@@ -536,9 +631,14 @@ export const security = {
   openWindowsSecurity: () => invoke<void>("security_open"),
   /** Asks the user for a file or folder; null when they cancel. */
   pick: async (directory: boolean): Promise<string | null> => {
-    if (!inTauri) return directory ? "D:\\Downloads" : "D:\\Downloads\\setup.exe";
+    if (!inTauri)
+      return directory ? "D:\\Downloads" : "D:\\Downloads\\setup.exe";
     const { open } = await import("@tauri-apps/plugin-dialog");
-    return open({ directory, multiple: false, title: directory ? "Folder to scan" : "File to scan" });
+    return open({
+      directory,
+      multiple: false,
+      title: directory ? "Folder to scan" : "File to scan",
+    });
   },
   /** Scans a picked file or folder in the app, never through the service. */
   scanPath: (path: string) => invoke<CustomScan>("scan_path", { path }),
@@ -551,7 +651,10 @@ export interface CustomScan {
 }
 
 /** Listens to a Tauri event; in the browser preview nothing is ever sent. */
-async function listen<T>(event: string, cb: (payload: T) => void): Promise<() => void> {
+async function listen<T>(
+  event: string,
+  cb: (payload: T) => void,
+): Promise<() => void> {
   if (!inTauri) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
   return listen<T>(event, (e) => cb(e.payload));
@@ -567,13 +670,19 @@ export const storage = {
   types: () => invoke<TypeGroup[]>("storage_types"),
   duplicates: () => invoke<DupGroup[]>("storage_duplicates"),
   suggestions: () => invoke<Suggestion[]>("storage_suggestions"),
-  remove: (paths: string[]) => invoke<DeleteResult>("storage_delete", { paths }),
+  remove: (paths: string[]) =>
+    invoke<DeleteResult>("storage_delete", { paths }),
   emptyRecycleBin: () => invoke<void>("storage_empty_recycle_bin"),
   junkCatalog: () => invoke<JunkCategory[]>("storage_junk_catalog"),
-  junkMeasure: (ids: string[]) => invoke<JunkResult[]>("storage_junk_measure", { ids }),
-  junkClean: (ids: string[]) => invoke<JunkResult[]>("storage_junk_clean", { ids }),
+  junkMeasure: (ids: string[]) =>
+    invoke<JunkResult[]>("storage_junk_measure", { ids }),
+  junkClean: (ids: string[]) =>
+    invoke<JunkResult[]>("storage_junk_clean", { ids }),
   health: () => invoke<Health>("storage_health"),
-  optimize: (drive: string) => invoke<{ drive: string; result: number }>("storage_optimize", { drive }),
-  onProgress: (cb: (p: ScanProgress) => void) => listen<ScanProgress>("storage-progress", cb),
-  onDupesProgress: (cb: (p: { done: number; total: number }) => void) => listen("storage-dupes-progress", cb),
+  optimize: (drive: string) =>
+    invoke<{ drive: string; result: number }>("storage_optimize", { drive }),
+  onProgress: (cb: (p: ScanProgress) => void) =>
+    listen<ScanProgress>("storage-progress", cb),
+  onDupesProgress: (cb: (p: { done: number; total: number }) => void) =>
+    listen("storage-dupes-progress", cb),
 };
