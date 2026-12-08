@@ -42,6 +42,12 @@ Changes from the spec and why. Newest first.
   the strict passive check. IFEO is a machine setting, so it needs an elevated
   client (`verity actions apply sched.game_priority_ifeo --param exe=<game.exe>`
   from an administrator terminal); the app does not offer it yet.
+- **`power.session_scheme` waits for the Lab (M7).** It is "Off; Lab first"
+  and `power.session_overlay` already gives Best performance during play, so
+  without the Lab there is no way to show it adds anything (prime directive
+  1). Its "minimum unparked cores" tuning also sits next to the blacklisted
+  core-unparking tweak (`09-safety.md` §4), which the owner should weigh when
+  the Lab can measure it.
 
 ## 2026-12-08 — M2 Doctor built here; facts split between service and app
 
