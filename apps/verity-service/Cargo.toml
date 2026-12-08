@@ -14,6 +14,8 @@ verity-storage.workspace = true
 verity-session = { path = "../../crates/verity-session" }
 verity-story = { path = "../../crates/verity-story" }
 verity-actions = { path = "../../crates/verity-actions" }
+# Doctor rules (M2) run here over the store and system reads.
+verity-doctor = { path = "../../crates/verity-doctor" }
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

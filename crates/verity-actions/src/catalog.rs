@@ -40,7 +40,8 @@ fn na(why: impl Into<String>) -> ActionError {
 
 pub const BEST_PERFORMANCE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
 
-fn overlay_name(g: &str) -> String {
+/// The Windows name of a power mode overlay GUID.
+pub fn overlay_name(g: &str) -> String {
     match g {
         BEST_PERFORMANCE => "Best performance".into(),
         "00000000-0000-0000-0000-000000000000" => "Balanced".into(),

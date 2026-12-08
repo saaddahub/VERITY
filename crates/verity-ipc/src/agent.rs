@@ -7,9 +7,9 @@
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
-use verity_actions::{catalog, Engine, RevertOutcome};
+use verity_actions::{catalog, ActionError, Engine, RevertOutcome};
 use verity_core::actions::{
-    Executor, JournalFilter, JournalRow, JournalState, JournalStore, NewJournalRow,
+    ActionSys, Executor, JournalFilter, JournalRow, JournalState, JournalStore, NewJournalRow,
 };
 use verity_sys::actions::WinActionSys;
 
@@ -178,4 +178,49 @@ pub fn revert_everything(j: &RemoteJournal) -> Result<Value, String> {
         "service": r["service"],
         "agent": agent.iter().map(|(id, o)| json!({ "id": id, "result": o })).collect::<Vec<_>>(),
     }))
+}
+
+/// Whether a catalog action would change something in this session:
+/// Some(true) when it would, Some(false) when it is already in place, None
+/// when it cannot tell.
+fn would_change(id: &str, params: Value) -> Option<bool> {
+    let a = catalog::find(id)?;
+    let p = a.prepare(&WinActionSys, params).ok()?;
+    match a.plan(&WinActionSys, &p) {
+        Ok(_) => Some(true),
+        Err(ActionError::NotApplicable(_)) => Some(false),
+        Err(_) => None,
+    }
+}
+
+/// What Doctor needs from the user's own session (docs/04-doctor.md): the
+/// `agent` part of `doctor.run`. `game_exes` are the library's full exe paths.
+/// Reads only; reuses each action's own check of the current state.
+pub fn doctor_facts(game_exes: &[String]) -> Value {
+    let no_pref: Vec<&String> = game_exes
+        .iter()
+        .filter(|e| would_change("gpu.preference", json!({ "exe": e })) == Some(true))
+        .collect();
+    json!({
+        "displays": verity_sys::displays(),
+        "game_mode_on": would_change("gamemode.enable", json!({})).map(|change| !change),
+        "games_without_gpu_pref": no_pref,
+        "startup_enabled": WinActionSys.startup_items().ok().map(|items| {
+            items
+                .into_iter()
+                .filter(|i| i.enabled)
+                .map(|i| i.name)
+                .collect::<Vec<_>>()
+        }),
+    })
+}
+
+/// Library exe paths from a `games.list` reply.
+pub fn game_exes(games: &Value) -> Vec<String> {
+    games
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| g["exe_path"].as_str().map(str::to_string))
+        .collect()
 }

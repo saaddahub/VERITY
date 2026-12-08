@@ -911,6 +911,19 @@ impl Handler for Service {
                 Ok(json!({ "ok": true, "want_audio": session_running(&self.session) }))
             }
 
+            "doctor.run" => {
+                let p: crate::doctor::DoctorParams = params(p)?;
+                let store = Arc::clone(&self.store);
+                let report = tokio::task::spawn_blocking(move || {
+                    let s = store.lock().unwrap_or_else(|e| e.into_inner());
+                    crate::doctor::run(&s, p)
+                })
+                .await
+                .map_err(internal)?
+                .map_err(store_error)?;
+                to_json(report)
+            }
+
             "storage.health" => {
                 let (disks, volumes) = tokio::task::spawn_blocking(crate::storage::health)
                     .await

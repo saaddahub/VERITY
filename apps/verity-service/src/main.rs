@@ -1,6 +1,7 @@
 //! The Verity Windows service (LocalSystem). Registered by `verity service install`.
 
 mod actions;
+mod doctor;
 mod methods;
 mod security;
 mod session_mode;
