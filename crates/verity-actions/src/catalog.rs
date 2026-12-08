@@ -16,7 +16,7 @@ pub const SESSION_ORDER: [&str; 3] = [
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 7] {
+pub fn all() -> [&'static dyn Action; 8] {
     [
         &PowerOverlay,
         &EcoQos,
@@ -24,6 +24,7 @@ pub fn all() -> [&'static dyn Action; 7] {
         &GpuPreference,
         &MaxRefresh,
         &GameMode,
+        &DxGlobal,
         &StartupDisable,
     ]
 }
@@ -631,6 +632,81 @@ impl Action for GameMode {
     }
 }
 
+/* ---------------- dx.global_settings ---------------- */
+
+/// Read by Windows' `directxdatabasehelper.dll` (all three tokens) and
+/// `dxgi.dll` (the swap-effect one); verified on build 26200.
+const DX_GLOBAL: &str = "DirectXUserGlobalSettings";
+/// Settings > Display > Graphics: "Optimizations for windowed games" and
+/// "Variable refresh rate".
+const DX_TOKENS: [&str; 2] = ["SwapEffectUpgradeEnable", "VRROptimizeEnable"];
+
+pub struct DxGlobal;
+
+static DX_GLOBAL_INFO: ActionInfo = ActionInfo {
+    id: "dx.global_settings",
+    title: "Optimizations for windowed games and variable refresh rate",
+    scope: Scope::Persistent,
+    executor: Executor::Agent,
+    risk: Risk::Low,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Turns on Optimizations for windowed games and Variable refresh rate, the same as Settings > Display > Graphics.",
+    why: "Windowed and borderless games present the way full-screen ones do: lower latency, and VRR where the display supports it.",
+    downside: "A few older games show flicker or capture problems with it on.",
+    undo: "Verity can put the previous setting back at any time.",
+};
+
+fn dx_on(cur: Option<&str>) -> bool {
+    DX_TOKENS.iter().all(|t| token(cur, t) == Some("1"))
+}
+
+fn dx_new(cur: Option<&str>) -> String {
+    DX_TOKENS
+        .iter()
+        .fold(cur.map(str::to_string), |acc, t| {
+            Some(set_token(acc.as_deref(), t, "1"))
+        })
+        .unwrap_or_default()
+}
+
+impl Action for DxGlobal {
+    fn info(&self) -> &'static ActionInfo {
+        &DX_GLOBAL_INFO
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let cur = reg_str(sys, GPU_KEY, DX_GLOBAL)?;
+        if dx_on(cur.as_deref()) {
+            return Err(na("both settings are already on"));
+        }
+        Ok(format!(
+            "HKCU\\{GPU_KEY}: {DX_GLOBAL} = \"{}\" (was {})",
+            dx_new(cur.as_deref()),
+            cur.map_or("not set".into(), |c| format!("\"{c}\""))
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(StrSnap {
+            value: reg_str(sys, GPU_KEY, DX_GLOBAL)?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        let cur = reg_str(sys, GPU_KEY, DX_GLOBAL)?;
+        Ok(sys.reg_set(GPU_KEY, DX_GLOBAL, &RegValue::Str(dx_new(cur.as_deref())))?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        Ok(dx_on(reg_str(sys, GPU_KEY, DX_GLOBAL)?.as_deref()))
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: StrSnap = snapshot_of(snap)?;
+        match s.value {
+            Some(old) => sys.reg_set(GPU_KEY, DX_GLOBAL, &RegValue::Str(old))?,
+            None => sys.reg_delete(GPU_KEY, DX_GLOBAL)?,
+        }
+        Ok(())
+    }
+}
+
 /* ---------------- startup.disable_item ---------------- */
 
 const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
@@ -1051,6 +1127,39 @@ mod tests {
         assert!(a
             .prepare(&sys, json!({"name": "a\\b", "place": "run"}))
             .is_err());
+    }
+
+    #[test]
+    fn dx_global_keeps_auto_hdr_and_round_trips() {
+        let sys = FakeSys::default();
+        let before = "AutoHDREnable=1;SwapEffectUpgradeEnable=0;";
+        sys.put_reg(GPU_KEY, DX_GLOBAL, RegValue::Str(before.into()));
+        round_trip(
+            &sys,
+            "dx.global_settings",
+            json!({}),
+            |s| {
+                s.put_reg(
+                    GPU_KEY,
+                    DX_GLOBAL,
+                    RegValue::Str("SwapEffectUpgradeEnable=0;".into()),
+                )
+            },
+            |s| s.reg(GPU_KEY, DX_GLOBAL) == Some(RegValue::Str(before.into())),
+        );
+        assert_eq!(
+            dx_new(Some(before)),
+            "AutoHDREnable=1;SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;"
+        );
+        // Not set at all: written, then removed again on undo.
+        let sys = FakeSys::default();
+        round_trip(
+            &sys,
+            "dx.global_settings",
+            json!({}),
+            |s| s.put_reg(GPU_KEY, DX_GLOBAL, RegValue::Str(String::new())),
+            |s| s.reg(GPU_KEY, DX_GLOBAL).is_none(),
+        );
     }
 
     #[test]

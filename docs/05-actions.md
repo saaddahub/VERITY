@@ -99,7 +99,7 @@ Background actions never touch:
 |---|---|---|---|---|
 | `gpu.preference` | Sets a game exe to the high-performance GPU | `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, value named by the full exe path, data `GpuPreference=2;` | Low | Suggested |
 | `display.max_refresh` | Sets the display to its highest refresh rate at the current resolution | `EnumDisplaySettingsExW`, `ChangeDisplaySettingsExW` with test first, then update registry | Low | Suggested |
-| `dx.global_settings` | Enables optimizations for windowed games and variable refresh | Same key, value `DirectXUserGlobalSettings` **(verify)** exact token names | Low | Suggested |
+| `dx.global_settings` | Enables optimizations for windowed games and variable refresh | Same key, string value `DirectXUserGlobalSettings`: sets `SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;` and keeps other tokens (`AutoHDREnable`). Token names verified on build 26200 in the strings of `directxdatabasehelper.dll` and `dxgi.dll`; undo restores the old string or removes the value. | Low | Suggested |
 | `gamemode.enable` | Turns on Game Mode | `HKCU\Software\Microsoft\GameBar`: `AutoGameModeEnabled` = 1, and `AllowAutoGameMode` = 1 when present (older builds); either at 0 means off, absent means on. Both present on the dev laptop. | Low | Suggested |
 | `startup.disable_item` | Disables one startup entry the same way Task Manager does | `HKCU\...\Explorer\StartupApproved\Run` and `\StartupFolder`, 12-byte value: first byte odd = disabled (`03 00 00 00` + FILETIME), even = enabled (`02` + zeros); verified against the entries Task Manager wrote on the dev laptop. Current-user items only in v1 (machine-wide items need an HKLM write). Never deletes the Run entry itself. | Low | Per item, user picks |
 

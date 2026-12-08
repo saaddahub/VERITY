@@ -260,6 +260,41 @@ fn game_mode() {
     );
 }
 
+const DX_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+
+#[test]
+#[ignore]
+fn dx_global_settings() {
+    let sys = WinActionSys;
+    let read = || sys.reg_get(DX_KEY, "DirectXUserGlobalSettings").unwrap();
+    let before = read();
+    if catalog::find("dx.global_settings")
+        .unwrap()
+        .plan(&sys, &json!({}))
+        .is_err()
+    {
+        println!("both settings already on: {before:?}; nothing to test");
+        return;
+    }
+    round_trip(
+        "dx.global_settings",
+        json!({}),
+        read,
+        || {
+            sys.reg_set(
+                DX_KEY,
+                "DirectXUserGlobalSettings",
+                &RegValue::Str("SwapEffectUpgradeEnable=0;".into()),
+            )
+            .unwrap()
+        },
+        || match &before {
+            Some(v) => sys.reg_set(DX_KEY, "DirectXUserGlobalSettings", v).unwrap(),
+            None => sys.reg_delete(DX_KEY, "DirectXUserGlobalSettings").unwrap(),
+        },
+    );
+}
+
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED_RUN: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
