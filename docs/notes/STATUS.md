@@ -220,24 +220,34 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
 
-## M11 — Network Control: live meter built, controls not started (2026-12-08)
+## M11 — Network Control: controls built, admin checks pending (2026-12-11)
 
-`net.live` in the service (kernel-network ETW, runs only while the Network
-screen is open, stops 30 s after the last call) and the Network screen: whole-PC
-download and upload now, and per-app down, up and total since the screen
-opened. The screen says plainly that downloads cannot be limited without a
-driver. Scope and reasons: `docs/notes/decisions.md`, 2026-12-08.
+`net.live` meter (2026-12-08) plus the controls: a level per app on the
+Network screen (Critical, High, Normal, Low with an upload limit, Blocked),
+"Hold back Windows Update downloads" during game sessions (Changes screen,
+"During game sessions"), the "Do not use NLA" question before the first
+priority tag, and a two-step router latency test. Reasons and departures:
+`docs/notes/decisions.md`, 2026-12-11.
 
 **Verified**
-- Decoder unit tests (send, receive, unrelated events, size limit)
+- Action unit tests with fakes: apply, undo only Verity's policy, a user's
+  policy left alone, an edited policy marked superseded, parameter limits,
+  block path taken from the running program and never the client, Windows'
+  programs and Verity refused, DO and NLA values restored
+- Without admin on build 26300: reading QoS policies and firewall rules,
+  handle-free image path of a running program, latency summary maths
 - The Network screen in the browser preview with sample data
 
 **Open**
-- `cargo run -p verity-probes --bin net` (elevated) to confirm the payload
-  layout, then a service reinstall so `net.live` is live in the app
-- Not built: `net.app_upload_limit`, `net.app_dscp`, `net.app_block`,
-  `net.do_background_limit`, gateway latency test
-- `net.qos_nla` may need a reboot: owner's decision first
+- Elevated: `tools\m11-admin.ps1` (reinstalls the service, runs the
+  `net` probe and the QoS/firewall round trip)
+- Manual, from the roadmap: upload limit at 1 Mbit/s holds within 10%;
+  a packet capture shows the DSCP value (after "Do not use NLA" and a restart
+  if needed); a blocked app cannot connect and unblocking restores it; DO
+  limit applied at session start and put back at the end; the network test
+  contacts only the gateway (firewall log); the owner sets a real app to Low
+  and to Blocked and undoes both
+- No IPv6-only gateway test; no session-scope QoS policies
 
 ## M10 — Process Rules: v1 built, admin checks pending (2026-12-08)
 

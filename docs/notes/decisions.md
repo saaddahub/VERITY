@@ -2,6 +2,49 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-11 — M11 Network Control: the controls
+
+- **Five catalog actions, all run by the service, all need an elevated
+  client:** `net.app_dscp`, `net.app_upload_limit`, `net.app_block`,
+  `net.do_background_limit` (session) and `net.qos_nla`. The owner approved
+  `net.qos_nla` on 2026-12-11 on the condition that the app asks first and
+  says a restart may be needed; it is marked `needs_reboot`.
+- **One Verity QoS policy per app, `Verity-<exe>`.** Low is one policy with
+  both the throttle and DSCP 8, because two policies matching the same app
+  compete and only one would apply. A second level for the same app is
+  refused until the first is undone; the Network screen undoes then applies.
+- **Low's default is 500 KB/s, not "25% of measured upload".** Measuring the
+  upload capacity would mean sending traffic to the internet, which
+  `09-safety.md` §3 does not allow. The user can type another limit
+  (8 to 125000 KB/s).
+- **Persistent store only (`localhost`).** The spec allows session policies in
+  `ActiveStore`; nothing asks for them yet, so they are not built. The store is
+  passed as the `PolicyStore` WMI operation option, exactly as
+  `New-NetQosPolicy` does (its CDXML on this PC: `cim:CreateInstance` with
+  `cim:OperationOption:PolicyStore`). `MSFT_NetQosPolicySettingData` has no
+  methods on build 26300; the property is `ThrottleRateAction`, bits per second.
+- **Block rules use the path of the running program, found without opening
+  it** (`NtQuerySystemInformation(SystemProcessIdInformation)`, in
+  `verity-sys::undocumented`, verified for this process on build 26300). The
+  path is never taken from the client. Windows' own programs (under
+  `%SystemRoot%`) and Verity are refused. Two rules, `Verity: <exe> (in)` and
+  `(out)`; undo removes only those names.
+- **HKLM writes go through an allowlist** (`MACHINE_KEYS` in `verity-core`):
+  the Delivery Optimization policy key and `Tcpip\QoS`. Any other key is
+  refused in `verity-sys`.
+- **Delivery Optimization limit is `DOPercentageMaxBackgroundBandwidth` = 10.**
+  **(verify)** that DO reads a changed value without restarting its service.
+- **Network test: 40 ICMP echoes to the IPv4 default gateway, 250 ms apart,
+  per phase** (quiet, then under the user's own load). The gateway comes from
+  `GetBestRoute`, which only reads the routing table. The address is not
+  returned, stored or logged. Round trips are whole milliseconds
+  (`IcmpSendEcho`); IPv6-only networks are not covered yet (`shortcut:` in
+  `netctl.rs`). Below a 20 ms rise the screen says "no measurable effect".
+- **Not verified here (shell not elevated):** creating and deleting a policy
+  and rules (`netctl` ignored test), DSCP on the wire, the throttle holding
+  within 10%, the DO value taking effect. `tools/m11-admin.ps1` runs what can be
+  automated; the rest is in `STATUS.md`.
+
 ## 2026-12-08 — M11 Network Control: the meter first, the controls wait
 
 - **`net.live` is built; the controls are not.** The first slice is the

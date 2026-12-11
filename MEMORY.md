@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-11
 
 ## What Verity is
 
@@ -54,9 +54,13 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   `rule.apply`, service rule engine, Processes screen with live list and core
   map. Rules on games are paused until the Lab. Admin checks
   (`tools\m10-admin.ps1`) not run yet.
-- **M11 Network, first slice** (2026-12-08): `net.live` meter (ETW, only while
-  the Network screen is open) and the Network screen. Payload layout still
-  (verify) with the elevated `net` probe. No controls yet.
+- **M11 Network, built** (meter 2026-12-08, controls 2026-12-11): `net.live`
+  meter; a level per app on the Network screen (Critical, High, Normal, Low
+  with upload limit, Blocked) through Windows QoS policies and firewall rules;
+  "Hold back Windows Update downloads" during sessions; "Do not use NLA" asked
+  before the first priority tag (owner approved, may need a restart); router
+  latency test. Admin checks (`tools\m11-admin.ps1`) and the manual roadmap
+  checks not run yet.
 - **M3 Actions and journal, complete** (2026-11-26, built here because the
   co-developer's M3 never reached GitHub; owner's call). Seven actions (power
   mode, efficiency mode, efficiency cores, GPU preference, max refresh, Game
@@ -107,6 +111,14 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.78% with the window open. Service game check runs every 5 s; audio
   sessions are listed only during a session; the page stops polling while
   minimised. Measurements in `docs/notes/decisions.md`.
+- **Brand and Settings** (2026-12-11): new logo, the split V, white on a
+  black tile (`design/logo/`, app icons regenerated). The accent is red
+  (`--spot` #dc2626, `--spot-text` #ff7a7a for text). A Settings screen holds
+  Session Mode, recording detail, never-touch programs, start with Windows
+  (current user's Run key, `--tray`) and export or import of
+  `verity-settings.json`. Owner asked about cloud accounts and sync: advised
+  no for now (SYSTEM service pulling remote config, settings are
+  machine-specific); a settings file now, optional OneDrive-folder sync later.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
@@ -115,14 +127,13 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 0. **Owner, elevated** (one administrator terminal, in this order):
    `tools\m2-admin.ps1` (reinstalls the service from this build and runs the
    Doctor checks), `tools\phase2-admin.ps1`, `tools\m10-admin.ps1`, then
-   `cargo run -p verity-probes --bin net` (must print `LAYOUT OK`). Also still
+   `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`). Also still
    open: M12's manual check (free space, restore one file) and D003 (set the
    display to 60 Hz, run `verity doctor`, set it back).
-1. **M11 controls:** `net.app_upload_limit`, `net.app_dscp`, `net.app_block`,
-   `net.do_background_limit`, gateway latency test. **Ask the owner** about
-   `net.qos_nla` first (may need a reboot). Then Phase 3 (GPU driver
-   profiles, hardware advisor, the Lab), which needs owner sign-off per new
-   action. Doctor rules D030–D034 come after.
+1. **M11 manual checks** (list in `docs/notes/STATUS.md`): upload limit
+   accuracy, DSCP on the wire, block and unblock a real app. Then Phase 3
+   (GPU driver profiles, hardware advisor, the Lab), which needs owner
+   sign-off per new action. Doctor rules D030–D034 come after.
 2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
