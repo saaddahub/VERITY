@@ -648,7 +648,11 @@ fn step(e: &ExperimentRow, proto: &Protocol, runs: &[Run], practiced: bool) -> V
                 .find(|r| r.block == block && r.arm == arm && !r.valid)
                 .and_then(|r| r.invalid_reason.clone());
             let set = if e.action_id == MANUAL && proto.plan.mode != Mode::Calibration {
-                format!("Set {} {} first. ", e.name, if on { "ON" } else { "OFF" })
+                if on {
+                    format!("Turn your change on ({}). ", e.name)
+                } else {
+                    "Turn your change off (back to how it was). ".to_string()
+                }
             } else {
                 String::new()
             };
@@ -767,7 +771,7 @@ mod tests {
             (s["kind"].as_str(), s["index"].as_u64()),
             (Some("run"), Some(1))
         );
-        assert!(s["text"].as_str().unwrap().contains("Set Overlay"));
+        assert!(s["text"].as_str().unwrap().contains("Turn your change"));
         let (_, block, arm) = plan::next_slot(&p.plan, &[]).unwrap();
         let bad = Run {
             block,
@@ -791,7 +795,7 @@ mod tests {
             &[],
             true,
         );
-        assert!(!s["text"].as_str().unwrap().contains("Set "));
+        assert!(!s["text"].as_str().unwrap().contains("Turn your change"));
         assert_eq!(s["change_on"], false);
     }
 
