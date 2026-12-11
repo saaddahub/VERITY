@@ -6,6 +6,7 @@
 
 mod art;
 mod changes;
+mod settings;
 mod storage;
 mod thumb;
 
@@ -540,6 +541,12 @@ fn main() {
         .manage(storage::Storage::default())
         .setup(|app| {
             tray(app)?;
+            // Started with Windows: tray only until the user opens the window.
+            if std::env::args().any(|a| a == settings::TRAY_ARG) {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.destroy();
+                }
+            }
             Ok(())
         })
         // Closing the window destroys it, so its WebView2 processes (about
@@ -547,6 +554,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             art::cover_art,
             session_thumb,
+            settings::startup_get,
+            settings::startup_set,
+            settings::settings_export,
+            settings::settings_read,
             changes::changes_catalog,
             changes::changes_list,
             changes::changes_startup_items,

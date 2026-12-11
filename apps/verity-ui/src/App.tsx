@@ -18,6 +18,7 @@ import { Changes } from "./screens/Changes.tsx";
 import { Security } from "./screens/Security.tsx";
 import { Processes } from "./screens/Processes.tsx";
 import { Network } from "./screens/Network.tsx";
+import { Settings } from "./screens/Settings.tsx";
 
 export type Page =
   | { name: "checkup" }
@@ -28,7 +29,8 @@ export type Page =
   | { name: "changes" }
   | { name: "security" }
   | { name: "processes" }
-  | { name: "network" };
+  | { name: "network" }
+  | { name: "settings" };
 
 export interface Data {
   service: ServiceState | null;
@@ -73,6 +75,7 @@ export function App() {
       else if (name === "security") setPageState({ name });
       else if (name === "processes") setPageState({ name });
       else if (name === "network") setPageState({ name });
+      else if (name === "settings") setPageState({ name });
       else setPageState({ name: "checkup" });
     };
     read();
@@ -194,6 +197,7 @@ export function App() {
     { page: "processes", label: "Processes", icon: "processes" },
     { page: "network", label: "Network", icon: "network" },
     { page: "changes", label: "Changes", icon: "changes" },
+    { page: "settings", label: "Settings", icon: "settings" },
   ];
   const live =
     session?.status && session.status.state !== "idle" ? session.status : null;
@@ -208,7 +212,7 @@ export function App() {
         {nav.map((n) => (
           <button
             key={n.page}
-            className="nav"
+            className={n.page === "settings" ? "nav nav-end" : "nav"}
             aria-current={page.name === n.page ? "page" : undefined}
             aria-label={n.label}
             onClick={() => setPage({ name: n.page } as Page)}
@@ -240,6 +244,7 @@ export function App() {
           {page.name === "security" && <Security data={data} />}
           {page.name === "processes" && <Processes data={data} />}
           {page.name === "network" && <Network data={data} />}
+          {page.name === "settings" && <Settings data={data} />}
         </div>
       </main>
       <Toasts

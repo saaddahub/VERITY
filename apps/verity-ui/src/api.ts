@@ -497,6 +497,29 @@ export const changes = {
   undoAll: () => invoke<unknown>("changes_undo_all"),
 };
 
+/** The Settings screen's app-side parts; the rest goes through the service. */
+export interface SettingsFile {
+  verity_settings: 1;
+  profile: Profile;
+  rules: Rule[];
+}
+export const settings = {
+  startup: () => invoke<boolean>("startup_get"),
+  setStartup: (on: boolean) => invoke<boolean>("startup_set", { on }),
+  /** Writes Downloads\verity-settings.json and returns its path. */
+  exportFile: () => invoke<string>("settings_export"),
+  readFile: (path: string) => invoke<SettingsFile>("settings_read", { path }),
+  /** Asks the user for a settings file; null when they cancel. */
+  pickFile: async (): Promise<string | null> => {
+    if (!inTauri) return "D:\\Downloads\\verity-settings.json";
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    return open({
+      multiple: false,
+      filters: [{ name: "Verity settings", extensions: ["json"] }],
+    });
+  },
+};
+
 /** Process rules (docs/12-process-rules.md). */
 export type Priority = "idle" | "below_normal" | "normal" | "above_normal";
 export type MemoryPriority =
