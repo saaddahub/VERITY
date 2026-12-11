@@ -75,6 +75,7 @@ impl SessionRun {
             ("power.session_overlay", "power mode"),
             ("services.session_pause", "search indexing"),
             ("memory.standby_purge", "standby cache"),
+            ("net.do_background_limit", "Windows Update downloads"),
         ] {
             if !run.enabled.contains(&id) {
                 continue;

@@ -8,7 +8,7 @@ use serde_json::Value;
 
 /// Session actions a profile may mention (docs/05-actions.md catalog).
 /// Ids outside this list are dropped with a warning, never an error.
-pub const SESSION_ACTIONS: [&str; 7] = [
+pub const SESSION_ACTIONS: [&str; 8] = [
     "power.session_overlay",
     "sched.background_ecoqos",
     "sched.background_cpusets",
@@ -16,6 +16,7 @@ pub const SESSION_ACTIONS: [&str; 7] = [
     "power.session_scheme",
     "services.session_pause",
     "memory.standby_purge",
+    "net.do_background_limit",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

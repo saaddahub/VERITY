@@ -10,15 +10,16 @@ use verity_core::actions::{
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
 
 /// Session actions in the order a session applies them.
-pub const SESSION_ORDER: [&str; 5] = [
+pub const SESSION_ORDER: [&str; 6] = [
     "power.session_overlay",
     "services.session_pause",
     "memory.standby_purge",
+    "net.do_background_limit",
     "sched.background_ecoqos",
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 12] {
+pub fn all() -> [&'static dyn Action; 17] {
     [
         &PowerOverlay,
         &ServicePause,
@@ -32,6 +33,11 @@ pub fn all() -> [&'static dyn Action; 12] {
         &StartupDisable,
         &IfeoPriority,
         &crate::rules::RuleApply,
+        &crate::net::AppDscp,
+        &crate::net::AppUploadLimit,
+        &crate::net::AppBlock,
+        &crate::net::DoBackgroundLimit,
+        &crate::net::QosNla,
     ]
 }
 

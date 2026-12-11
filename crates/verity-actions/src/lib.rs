@@ -7,6 +7,7 @@ pub mod catalog;
 pub mod exclude;
 #[cfg(test)]
 mod fake;
+pub mod net;
 pub mod rules;
 pub mod session;
 pub mod topology;
