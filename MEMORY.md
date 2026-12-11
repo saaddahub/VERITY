@@ -111,6 +111,10 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.78% with the window open. Service game check runs every 5 s; audio
   sessions are listed only during a session; the page stops polling while
   minimised. Measurements in `docs/notes/decisions.md`.
+- **M7 The Lab built** (2026-12-11): `verity-lab` statistics with simulation
+  tests, stored experiments, `lab.*` service methods, the Lab screen, Doctor
+  stops suggesting what the Lab rejected. Admin checks pending
+  (`tools\m7-admin.ps1`); what is not built is in `docs/notes/decisions.md`.
 - **Brand and Settings** (2026-12-11): new logo, the split V, white on a
   black tile (`design/logo/`, app icons regenerated). The accent is red
   (`--spot` #dc2626, `--spot-text` #ff7a7a for text). A Settings screen holds
@@ -127,7 +131,8 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 0. **Owner, elevated** (one administrator terminal, in this order):
    `tools\m2-admin.ps1` (reinstalls the service from this build and runs the
    Doctor checks), `tools\phase2-admin.ps1`, `tools\m10-admin.ps1`, then
-   `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`). Also still
+   `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`), then
+   `tools\m7-admin.ps1` (about 12 minutes; framegen windows open and close). Also still
    open: M12's manual check (free space, restore one file) and D003 (set the
    display to 60 Hz, run `verity doctor`, set it back).
 1. **M11 manual checks** (list in `docs/notes/STATUS.md`): upload limit

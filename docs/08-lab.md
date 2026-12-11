@@ -129,3 +129,12 @@ verity lab abort <experiment>
 - Statistics: permutation p-values and t-intervals checked against hand-computed cases for n = 3..8; determinism under a fixed seed.
 - Simulation test: generate synthetic runs with a known noise level. With a true effect of 0, "improves" or "hurts" must appear in at most 5% of 2,000 simulated rigorous experiments. With a true effect of 3T, "improves" must appear in at least 80%.
 - End-to-end with `tools/framegen`: an A/A experiment does not return improves or hurts; an experiment where arm B runs framegen with a 10% lower frame cost returns "improves".
+
+## As built (2026-12-11)
+
+Where the build differs from this page, `docs/notes/decisions.md` (2026-12-11,
+M7) has the detail: the testable actions are the session actions; the
+benchmark protocol does not detect a benchmark's start, the user presses Start;
+Session Mode stands aside while an experiment runs; the Windows Update,
+throttled-share and capped-share validity checks, the observational protocol,
+the experiment queue (Holm is implemented, unused) and the CLI are not built.

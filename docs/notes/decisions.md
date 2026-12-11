@@ -2,6 +2,48 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-11 — M7 The Lab: what was built and where it differs from the spec
+
+Built: `verity-lab` (statistics, plan, verdicts), stored experiments and runs,
+the service's `lab.*` methods, the Lab screen, Doctor filtering, and the
+framegen end-to-end tests (`tools/m7-admin.ps1`).
+
+- **Simulation results** (`cargo test -p verity-lab`, 2,000 experiments, 3% run
+  noise): with no true effect, improves or hurts stays at or under 5% for 6, 8
+  and 12 blocks; with a 3T effect, improves is found at least 80% of the time
+  for 6 and 8 blocks, and hurts for a 3T loss.
+- **Session Mode stands aside during an experiment.** It would record the game
+  and apply its own profile on top of the arm under test. The Lab turns it off
+  at the first run, remembers that (`lab.restore_session_mode`) and turns it
+  back on when no experiment is still running. The change itself goes through
+  Session Mode's journal-backed actions (`Msg::Lab`), so it is snapshotted
+  before it is made and put back by the usual crash recovery.
+- **Testable actions** are the session actions (`SESSION_ORDER`), not a new
+  `lab_testable` flag: they are the ones that can be switched per run and put
+  back. Manual changes (the user flips something when told) cover the rest.
+- **Benchmark protocol**: Verity does not detect a benchmark's start and end.
+  The user presses Start when told; the run is the same fixed-length capture
+  as a guided run. The grade stays "Strong" because the content is repeatable.
+- **Run validity checks built**: no frames, charger plugged or pulled, game
+  not in front (needs the desktop app's reports), a Verity security scan
+  running, a capture gap, measured time off by more than 5%. **Not built**:
+  Windows Update install detection, throttled-time share against the block
+  partner, and the "capped" share (Verity has no throttle or bottleneck series
+  per run yet). The result card does not claim these were checked.
+- **Practice run**: timed, not recorded. A sitting is the service's lifetime,
+  so a restart asks for a practice run again.
+- **Quick mode** reuses the rigorous analysis for the table and applies the
+  quick rule to the verdict only. Calibration (A/A) stores the coefficient of
+  variation per metric for its (game, scene); a rigorous experiment for the
+  same scene plans its block count from it.
+- **Holm** is implemented (`stats::holm`) but no queue of experiments exists
+  yet, so it is not applied anywhere. The observational protocol and the CLI
+  (`verity lab ...`) are not built: the app is the focus (owner, 2026-11-16).
+- **Doctor**: a rigorous "hurts" or "no measurable effect" for an action on a
+  game removes that action from Doctor's Lab suggestions for that game's
+  sessions, with a line saying why.
+- **Dependency**: `rand_chacha` for the seeded block order (the stack names it).
+
 ## 2026-12-11 — M11 Network Control: the controls
 
 - **Five catalog actions, all run by the service, all need an elevated

@@ -220,6 +220,29 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
 
+## M7 — The Lab: built, admin checks pending (2026-12-11)
+
+**Works (tests pass)**
+- Statistics: exact sign-flip p-values and t-intervals against hand counts
+  (n = 3..8), Holm, planning from noise, seeded order.
+- Simulations: false positives at or under 5% (6, 8, 12 blocks); power at
+  least 80% at 3T (6 and 8 blocks).
+- Experiments are stored with every run; `lab.get` works out the next step
+  from the stored runs, so an experiment resumes after a restart. Invalid
+  runs leave their slot open and are repeated.
+- "Keep for this game" writes the action into the game's profile with
+  `proven_by`; a rigorous non-improving verdict stops Doctor suggesting it.
+- Lab screen checked in the browser preview: new experiment form, list,
+  next step with progress, result card with paired plot.
+
+**Pending (owner, elevated)**
+- `tools\m7-admin.ps1`: the framegen A/A experiment (with a service restart
+  halfway) and the 10%-cheaper experiment.
+- Manual: pull the charger mid-run and see the run repeated; one real
+  rigorous experiment on a real game end to end.
+
+**Not built**: see `docs/notes/decisions.md` (2026-12-11, M7).
+
 ## M11 — Network Control: controls built, admin checks pending (2026-12-11)
 
 `net.live` meter (2026-12-08) plus the controls: a level per app on the
