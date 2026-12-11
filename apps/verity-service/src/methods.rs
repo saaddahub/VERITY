@@ -38,6 +38,10 @@ const MAX_AGENT_SNAPSHOT: usize = 64 * 1024;
 /// Most journal rows `journal.list` returns (the newest).
 const MAX_JOURNAL_ROWS: usize = 500;
 const SETTING_RESTORE_POINT: &str = "actions.restore_point_done";
+/// First run (docs/10-ui.md): finished, and the Session Mode consent answer
+/// ("accepted <utc>" or "declined <utc>").
+const SETTING_FIRST_RUN: &str = "first_run.done";
+const SETTING_CONSENT: &str = "session_mode.consent";
 
 /// Longest capture a client may ask for.
 const MAX_DURATION_S: f64 = 6.0 * 3600.0;
@@ -66,6 +70,11 @@ pub struct Service {
 
 /// Most process rules one PC keeps.
 const MAX_RULES: usize = 200;
+
+#[derive(Deserialize)]
+struct ConsentParams {
+    accept: bool,
+}
 
 #[derive(Deserialize)]
 struct LabPlanParams {
@@ -1200,6 +1209,33 @@ impl Handler for Service {
                 // skip apps playing sound), so the app lists it only then.
                 let want_audio = session_running(&self.session) || self.lab.busy();
                 Ok(json!({ "ok": true, "want_audio": want_audio }))
+            }
+
+            "firstrun.get" => {
+                let store = self.store()?;
+                let get = |k| store.setting(k).map_err(store_error);
+                Ok(json!({
+                    "done": get(SETTING_FIRST_RUN)?.as_deref() == Some("1"),
+                    "consent": get(SETTING_CONSENT)?,
+                }))
+            }
+            "firstrun.consent" => {
+                let c: ConsentParams = params(p)?;
+                let answer = if c.accept { "accepted" } else { "declined" };
+                self.store()?
+                    .set_setting(
+                        SETTING_CONSENT,
+                        &format!("{answer} {}", verity_store::utc_now()),
+                    )
+                    .map_err(store_error)?;
+                self.session.input(Input::SetEnabled(c.accept)).await;
+                Ok(self.status(u64::MAX))
+            }
+            "firstrun.finish" => {
+                self.store()?
+                    .set_setting(SETTING_FIRST_RUN, "1")
+                    .map_err(store_error)?;
+                Ok(json!({ "done": true }))
             }
 
             "lab.list" => self.lab.list().map_err(invalid),

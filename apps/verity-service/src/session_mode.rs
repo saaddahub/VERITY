@@ -222,11 +222,12 @@ pub fn start(
     if let Some(text) = startup_notice {
         lock(&view).notice("info", text, None, None);
     }
+    // Off until the user agrees on the first-run consent screen (docs/10-ui.md).
     let enabled = lock(&store)
         .setting(SETTING_ENABLED)
         .ok()
         .flatten()
-        .is_none_or(|v| v != "0");
+        .is_some_and(|v| v == "1");
     let actions = Box::new(crate::actions::JournalActions::new(store.clone()));
     let store_for_rules = store.clone();
     let runner = Runner {
