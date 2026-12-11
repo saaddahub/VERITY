@@ -14,7 +14,7 @@ const USAGE: &str = "usage:
   verity service install [--exe <path to verity-service.exe> | --start]   (elevated)
   verity service start | stop | uninstall                       (elevated)
   verity system info [--json]
-  verity record --pid <pid> | --exe <name> [--duration <seconds>]
+  verity record (--pid <pid> | --exe <name> | --desktop) [--duration <seconds>]
   verity sessions list
   verity sessions show <id> [--json]
   verity sessions export <id> --csv <path>";

@@ -219,6 +219,11 @@ pub fn summarize(frames: &[Frame], qpc_freq: u64, t: &Thresholds) -> FrameStats 
     // seconds, which made a steady 60 FPS run report a 0.3 FPS low (M1 test).
 
     let fps = |ms: f32| if ms > 0.0 { 1000.0 / ms as f64 } else { 0.0 };
+    let pacing_spread_ms = if times.is_empty() {
+        0.0
+    } else {
+        (percentile(&times, 75.0) - percentile(&times, 25.0)) as f64
+    };
     let hitch_groups = group_hitches(&detect_hitches(frames, t), qpc_freq, t);
     FrameStats {
         frame_count,
@@ -230,13 +235,72 @@ pub fn summarize(frames: &[Frame], qpc_freq: u64, t: &Thresholds) -> FrameStats 
         },
         low_1pct_fps: fps(percentile(&times, 99.0)),
         low_01pct_fps: fps(percentile(&times, 99.9)),
-        pacing_spread_ms: (percentile(&times, 75.0) - percentile(&times, 25.0)) as f64,
+        pacing_spread_ms,
         hitch_rate_per_min: if duration_s > 0.0 {
             hitch_groups.len() as f64 / (duration_s / 60.0)
         } else {
             0.0
         },
         hitch_groups,
+    }
+}
+
+/// Idle threshold for DWM: presents further apart than this are idle desktop
+/// waits (since PresentMon FrameTime is CPUStart_N to CPUStart_{N+1}).
+pub const DESKTOP_IDLE_GAP_MS: f32 = 200.0;
+/// Minimum contiguous frames to count as active composition (ignores isolated cursor blinks).
+pub const DESKTOP_MIN_ACTIVE_FRAMES: usize = 15;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DesktopStats {
+    pub refresh_hz: u32,
+    pub active_s: f64,
+    pub active_frames: u64,
+    pub missed_refreshes: u64,
+    pub missed_per_min: f64,
+    pub worst_active_ms: f32,
+}
+
+/// Summarizes DWM composition smoothness over active stretches, ignoring idle desktop gaps.
+pub fn summarize_desktop(frames: &[Frame], refresh_hz: u32) -> DesktopStats {
+    let refresh_hz = refresh_hz.max(1);
+    let refresh_ms = 1000.0 / refresh_hz as f32;
+    let mut active_s = 0.0f64;
+    let mut active_frames = 0u64;
+    let mut missed_refreshes = 0u64;
+    let mut worst_active_ms = 0.0f32;
+
+    for slice in
+        frames.split(|f| !f.frame_time_ms.is_finite() || f.frame_time_ms > DESKTOP_IDLE_GAP_MS)
+    {
+        if slice.len() < DESKTOP_MIN_ACTIVE_FRAMES {
+            continue;
+        }
+        active_frames += slice.len() as u64;
+        for f in slice {
+            let ft = f.frame_time_ms;
+            active_s += ft as f64 / 1000.0;
+            worst_active_ms = worst_active_ms.max(ft);
+            if ft > 1.5 * refresh_ms {
+                let missed = ((ft / refresh_ms).round() as u64).saturating_sub(1).max(1);
+                missed_refreshes += missed;
+            }
+        }
+    }
+
+    let missed_per_min = if active_s > 0.0 {
+        missed_refreshes as f64 / (active_s / 60.0)
+    } else {
+        0.0
+    };
+
+    DesktopStats {
+        refresh_hz,
+        active_s,
+        active_frames,
+        missed_refreshes,
+        missed_per_min,
+        worst_active_ms,
     }
 }
 
@@ -369,5 +433,50 @@ mod tests {
         let kept = after_warmup(&frames, 0, FREQ, &t);
         assert_eq!(kept.len(), 50);
         assert_eq!(kept[0].qpc, 5 * FREQ);
+    }
+
+    #[test]
+    fn empty_frames_produce_finite_stats() {
+        let s = summarize(&[], FREQ, &Thresholds::default());
+        assert_eq!(s.pacing_spread_ms, 0.0);
+        assert!(s.duration_s.is_finite());
+        assert!(s.avg_fps.is_finite());
+        assert!(s.low_1pct_fps.is_finite());
+        assert!(s.low_01pct_fps.is_finite());
+        assert!(s.pacing_spread_ms.is_finite());
+        assert!(s.hitch_rate_per_min.is_finite());
+    }
+
+    #[test]
+    fn desktop_idle_and_blinks_are_ignored() {
+        let empty = summarize_desktop(&[], 60);
+        assert_eq!(empty.active_frames, 0);
+        assert_eq!(empty.missed_refreshes, 0);
+        assert_eq!(empty.active_s, 0.0);
+
+        // Two 3-frame cursor blinks separated by 500 ms idle gaps.
+        let mut times = vec![16.7f32; 3];
+        times.push(500.0);
+        times.extend(vec![16.7f32; 3]);
+        times.push(500.0);
+        let blinks = summarize_desktop(&run(&times), 60);
+        assert_eq!(blinks.active_frames, 0);
+        assert_eq!(blinks.missed_refreshes, 0);
+    }
+
+    #[test]
+    fn desktop_smooth_and_missed_refreshes() {
+        let mut times = vec![16.7f32; 30];
+        times[10] = 33.4; // 1 missed refresh at 60 Hz
+        times.push(1200.0); // idle gap -> excluded and splits stretch
+        let mut second = vec![16.7f32; 30];
+        second[15] = 50.0; // 2 missed refreshes at 60 Hz
+        times.extend(second);
+
+        let d = summarize_desktop(&run(&times), 60);
+        assert_eq!(d.active_frames, 60);
+        assert_eq!(d.missed_refreshes, 3);
+        assert!((d.worst_active_ms - 50.0).abs() < 0.01);
+        assert!(d.active_s > 0.9 && d.active_s < 1.2);
     }
 }

@@ -19,48 +19,85 @@ struct Session {
     summary: SessionSummary,
 }
 
-/// Reads `--name value` pairs, rejecting anything not in `allowed`.
-fn flags<'a>(args: &[&'a str], allowed: &[&str]) -> anyhow::Result<Vec<(&'a str, &'a str)>> {
-    let mut out = Vec::new();
-    for pair in args.chunks(2) {
-        match pair {
-            [name, value] if allowed.contains(name) => out.push((*name, *value)),
-            [name, ..] => bail!("unknown or incomplete option {name}"),
-            [] => {}
+#[derive(Debug, PartialEq)]
+struct RecordArgs {
+    pid: Option<u32>,
+    exe: Option<String>,
+    desktop: bool,
+    duration: Option<f64>,
+}
+
+fn parse_record_args(args: &[&str]) -> anyhow::Result<RecordArgs> {
+    let mut out = RecordArgs {
+        pid: None,
+        exe: None,
+        desktop: false,
+        duration: None,
+    };
+    let mut mode: Option<&str> = None;
+    let mut it = args.iter().copied();
+    while let Some(flag) = it.next() {
+        if flag == "--desktop" {
+            out.desktop = true;
+            continue;
         }
+        let Some(value) = it.next() else {
+            bail!("unknown or incomplete option {flag}");
+        };
+        match flag {
+            "--pid" => {
+                out.pid = Some(value.parse().context("--pid must be a number")?);
+            }
+            "--exe" => out.exe = Some(value.to_string()),
+            "--duration" => {
+                out.duration = Some(
+                    value
+                        .parse()
+                        .context("--duration must be a number of seconds")?,
+                );
+            }
+            "--mode" => mode = Some(value),
+            _ => bail!("unknown or incomplete option {flag}"),
+        }
+    }
+    if out.desktop && (out.pid.is_some() || out.exe.is_some()) {
+        bail!("--desktop cannot be combined with --pid or --exe");
+    }
+    if !out.desktop && out.pid.is_none() && out.exe.is_none() {
+        bail!("pass --pid <pid>, --exe <name>, or --desktop");
+    }
+    if mode.is_some_and(|m| m != "light") {
+        bail!("only --mode light exists so far; standard and deep arrive with kernel tracing");
+    }
+    if out.desktop && out.duration.is_none() {
+        out.duration = Some(10.0);
     }
     Ok(out)
 }
 
-fn flag<'a>(flags: &[(&str, &'a str)], name: &str) -> Option<&'a str> {
-    flags.iter().find(|f| f.0 == name).map(|f| f.1)
-}
-
 pub fn record(args: &[&str]) -> anyhow::Result<()> {
-    let f = flags(args, &["--pid", "--exe", "--duration", "--mode"])?;
-    let pid: Option<u32> = flag(&f, "--pid")
-        .map(|v| v.parse().context("--pid must be a number"))
-        .transpose()?;
-    let exe = flag(&f, "--exe");
-    let duration: Option<f64> = flag(&f, "--duration")
-        .map(|v| v.parse().context("--duration must be a number of seconds"))
-        .transpose()?;
-    if pid.is_none() && exe.is_none() {
-        bail!("pass --pid <pid> or --exe <name>");
-    }
-    if flag(&f, "--mode").is_some_and(|m| m != "light") {
-        bail!("only --mode light exists so far; standard and deep arrive with kernel tracing");
-    }
+    let r = parse_record_args(args)?;
+    let refresh_hz = if r.desktop {
+        verity_sys::displays().first().map(|d| d.current_hz)
+    } else {
+        None
+    };
     eprintln!(
         "recording {}...",
-        match duration {
+        match r.duration {
             Some(s) => format!("for {s} s"),
             None => "until the process exits".into(),
         }
     );
     let s: Session = serde_json::from_value(call(
         "record.run",
-        json!({ "pid": pid, "exe": exe, "duration_s": duration }),
+        json!({
+            "pid": r.pid,
+            "exe": r.exe,
+            "duration_s": r.duration,
+            "desktop": r.desktop,
+            "refresh_hz": refresh_hz,
+        }),
     )?)?;
     print!("{}", render(&s));
     Ok(())
@@ -136,34 +173,54 @@ fn render(s: &Session) -> String {
         "  Captured  {:.1} s, {} frames; the first {:.0} s are left out of the numbers below",
         m.capture_s, m.total_frames, m.warmup_excluded_s
     );
-    if st.frame_count == 0 {
+    if let Some(d) = &m.desktop {
+        if d.active_frames == 0 {
+            let _ = writeln!(
+                o,
+                "  Desktop   no active composition (idle desktop), 0 missed refreshes (at {} Hz)",
+                d.refresh_hz
+            );
+        } else {
+            let _ = writeln!(
+                o,
+                "  Desktop   {:.1} s active ({} frames at {} Hz), {} missed refresh(es) ({:.1}/min), worst {:.1} ms",
+                d.active_s,
+                d.active_frames,
+                d.refresh_hz,
+                d.missed_refreshes,
+                d.missed_per_min,
+                d.worst_active_ms
+            );
+        }
+    } else if st.frame_count == 0 {
         let _ = writeln!(o, "  No frames after the warm-up; record for longer.");
         return o;
-    }
-    let _ = writeln!(
-        o,
-        "  Average   {:.1} FPS over {:.1} s",
-        st.avg_fps, st.duration_s
-    );
-    let _ = writeln!(
-        o,
-        "  Lows      1%: {:.1} FPS   0.1%: {:.1} FPS",
-        st.low_1pct_fps, st.low_01pct_fps
-    );
-    let _ = writeln!(o, "  Pacing    {:.2} ms spread", st.pacing_spread_ms);
-    let worst = st
-        .hitch_groups
-        .iter()
-        .map(|g| g.worst_ms)
-        .fold(0.0, f32::max);
-    let _ = match st.hitch_groups.len() {
-        0 => writeln!(o, "  Hitches   none"),
-        n => writeln!(
+    } else {
+        let _ = writeln!(
             o,
-            "  Hitches   {n} ({:.1} per minute), worst {worst:.1} ms",
-            st.hitch_rate_per_min
-        ),
-    };
+            "  Average   {:.1} FPS over {:.1} s",
+            st.avg_fps, st.duration_s
+        );
+        let _ = writeln!(
+            o,
+            "  Lows      1%: {:.1} FPS   0.1%: {:.1} FPS",
+            st.low_1pct_fps, st.low_01pct_fps
+        );
+        let _ = writeln!(o, "  Pacing    {:.2} ms spread", st.pacing_spread_ms);
+        let worst = st
+            .hitch_groups
+            .iter()
+            .map(|g| g.worst_ms)
+            .fold(0.0, f32::max);
+        let _ = match st.hitch_groups.len() {
+            0 => writeln!(o, "  Hitches   none"),
+            n => writeln!(
+                o,
+                "  Hitches   {n} ({:.1} per minute), worst {worst:.1} ms",
+                st.hitch_rate_per_min
+            ),
+        };
+    }
     let _ = writeln!(
         o,
         "  GPU       {}",
@@ -245,12 +302,96 @@ mod tests {
     #[test]
     fn options_are_checked() {
         assert_eq!(
-            flags(&["--pid", "5"], &["--pid"]).unwrap(),
-            [("--pid", "5")]
+            parse_record_args(&["--pid", "5"]).unwrap(),
+            RecordArgs {
+                pid: Some(5),
+                exe: None,
+                desktop: false,
+                duration: None,
+            }
         );
-        assert!(flags(&["--nope", "5"], &["--pid"]).is_err());
-        assert!(flags(&["--pid"], &["--pid"]).is_err());
+        assert_eq!(
+            parse_record_args(&["--desktop"]).unwrap(),
+            RecordArgs {
+                pid: None,
+                exe: None,
+                desktop: true,
+                duration: Some(10.0),
+            }
+        );
+        assert_eq!(
+            parse_record_args(&["--desktop", "--duration", "20"]).unwrap(),
+            RecordArgs {
+                pid: None,
+                exe: None,
+                desktop: true,
+                duration: Some(20.0),
+            }
+        );
+        assert!(parse_record_args(&["--desktop", "--exe", "dwm.exe"]).is_err());
+        assert!(parse_record_args(&["--nope", "5"]).is_err());
+        assert!(parse_record_args(&["--pid"]).is_err());
         assert!(record(&[]).is_err());
         assert!(record(&["--exe", "g.exe", "--mode", "deep"]).is_err());
+    }
+
+    #[test]
+    fn desktop_sessions_render_cleanly() {
+        use verity_core::metrics::{DesktopStats, FrameStats};
+        use verity_core::telemetry::SessionSummary;
+
+        let make = |desktop: DesktopStats| Session {
+            id: 7,
+            started_utc: "2026-11-16T00:00:00Z".into(),
+            frame_chunks: 0,
+            summary: SessionSummary {
+                exe: "dwm.exe".into(),
+                pid: 100,
+                capture_mode: "light".into(),
+                capture_s: 10.0,
+                warmup_excluded_s: 5.0,
+                total_frames: 0,
+                stats: FrameStats {
+                    frame_count: 0,
+                    duration_s: 0.0,
+                    avg_fps: 0.0,
+                    low_1pct_fps: 0.0,
+                    low_01pct_fps: 0.0,
+                    pacing_spread_ms: 0.0,
+                    hitch_groups: Vec::new(),
+                    hitch_rate_per_min: 0.0,
+                },
+                gpu_adapter: None,
+                capture_gaps: Vec::new(),
+                unparsed_rows: 0,
+                samples: 10,
+                overhead_cpu_pct: 0.1,
+                overhead_budget_pct: 0.3,
+                desktop: Some(desktop),
+            },
+        };
+
+        let idle = render(&make(DesktopStats {
+            refresh_hz: 60,
+            active_s: 0.0,
+            active_frames: 0,
+            missed_refreshes: 0,
+            missed_per_min: 0.0,
+            worst_active_ms: 0.0,
+        }));
+        assert!(
+            idle.contains("no active composition (idle desktop), 0 missed refreshes (at 60 Hz)"),
+            "{idle}"
+        );
+
+        let active = render(&make(DesktopStats {
+            refresh_hz: 144,
+            active_s: 4.5,
+            active_frames: 648,
+            missed_refreshes: 3,
+            missed_per_min: 40.0,
+            worst_active_ms: 21.2,
+        }));
+        assert!(active.contains("4.5 s active (648 frames at 144 Hz), 3 missed refresh(es) (40.0/min), worst 21.2 ms"), "{active}");
     }
 }

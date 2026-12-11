@@ -21,9 +21,10 @@ Verified on the dev laptop (Windows 11 25H2 build 26200, i5-11400H, RTX 3050 + I
 
 **Known issues / open questions**
 - Verified 2026-11-16: the service (session 0) sees 0 displays on the dev
-  laptop, so the CLI and app read displays from the user session, as designed.
-- The hybrid-CPU path (performance/efficiency split) is unit-tested only; the dev
-  laptop's CPU is not hybrid.
+  laptops, so the CLI and app read displays from the user session, as designed.
+- Verified on Windows 11 26H2 (build 26300.9818, i7-1255U, NVIDIA GeForce MX550 + Intel Iris Xe):
+  - Service (session 0) sees 0 displays while the user session sees 1 (`1920x1080 at 60 Hz, max 60 Hz`)
+  - Hybrid-CPU path (`4` performance + `8` efficiency logical processors) verified on real hardware
 - "Pipe rejects remote clients" rests on `PIPE_REJECT_REMOTE_CLIENTS` being set;
   there is no test from a second machine.
 - Log rotation observed 2026-11-16: `service.2026-11-16.log` was created beside
@@ -66,4 +67,13 @@ Verified on the dev laptop by `apps/verity-cli/tests/record_e2e.rs` (elevated).
 - primary swap chain chosen over the whole capture
 - GPU Engine counter instances fixed when the capture starts
 - database calls run inline on the async runtime
-- framegen has no `--gpu-load` or `--hitch-on-event` yet
+- framegen has no `--hitch-on-event` yet (M5)
+
+## Desktop smoothness (`verity record --desktop`) — implemented
+
+**Works**
+- `verity record --desktop [--duration <s>]` resolves `dwm.exe`, supports 0-frame idle captures, and computes active-composition missed refreshes via `metrics::summarize_desktop`
+- `tools/framegen` supports `--gpu integrated|discrete` and `--gpu-load <n>`
+
+**Open**
+- Re-install/restart the elevated `Verity` service and run the three acceptance checks (idle desktop, windowed `framegen`, and windowed `framegen --gpu-load`) after `check.ps1` passes

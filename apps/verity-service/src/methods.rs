@@ -35,6 +35,9 @@ struct RecordParams {
     pid: Option<u32>,
     exe: Option<String>,
     duration_s: Option<f64>,
+    #[serde(default)]
+    desktop: bool,
+    refresh_hz: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -91,18 +94,35 @@ impl Service {
             }
             None => None,
         };
+        if p.desktop && (p.pid.is_some() || p.exe.is_some()) {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                "desktop capture cannot be combined with pid or exe",
+            ));
+        }
+        if p.desktop && duration.is_none() {
+            return Err(RpcError::new(
+                INVALID_PARAMS,
+                "desktop capture requires duration_s",
+            ));
+        }
         let _one_at_a_time = self
             .capturing
             .try_lock()
             .map_err(|_| RpcError::new(CAPTURE_FAILED, "a capture is already running"))?;
 
+        let exe_query = if p.desktop {
+            Some("dwm.exe")
+        } else {
+            p.exe.as_deref()
+        };
         let target = resolve_target(
             &WinProcesses.processes().map_err(internal)?,
             p.pid,
-            p.exe.as_deref(),
+            exe_query,
         )
         .map_err(|e| RpcError::new(INVALID_PARAMS, e))?;
-        tracing::info!(pid = target.pid, exe = %target.name, "capture starting");
+        tracing::info!(pid = target.pid, exe = %target.name, desktop = p.desktop, "capture starting");
 
         let mut counters = PdhCounters::new().map_err(internal)?;
         let started_utc = verity_store::utc_now();
@@ -115,7 +135,7 @@ impl Service {
         let cap = capture::run(&cfg, &mut counters, &WinProcesses)
             .await
             .map_err(|e| RpcError::new(CAPTURE_FAILED, e.to_string()))?;
-        if cap.frames.is_empty() {
+        if cap.frames.is_empty() && !p.desktop {
             return Err(RpcError::new(
                 CAPTURE_FAILED,
                 format!("{} presented no frames during the capture", target.name),
@@ -124,14 +144,23 @@ impl Service {
 
         let info = WinSystemInfo.system_info().map_err(internal)?;
         let freq = qpc_freq();
-        let summary = capture::summarize_capture(
+        let thresholds = Thresholds::default();
+        let mut summary = capture::summarize_capture(
             &cap,
             &target,
             &info.gpus,
             freq,
             info.cpu.logical.len(),
-            &Thresholds::default(),
+            &thresholds,
         );
+        if p.desktop {
+            let post =
+                verity_core::metrics::after_warmup(&cap.frames, cap.start_qpc, freq, &thresholds);
+            summary.desktop = Some(verity_core::metrics::summarize_desktop(
+                post,
+                p.refresh_hz.unwrap_or(60),
+            ));
+        }
         let id = self
             .store()?
             .insert_session(&NewSession {

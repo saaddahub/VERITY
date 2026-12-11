@@ -283,6 +283,7 @@ pub fn summarize_capture(
             0.0
         },
         overhead_budget_pct: LIGHT_OVERHEAD_BUDGET_PCT,
+        desktop: None,
     }
 }
 

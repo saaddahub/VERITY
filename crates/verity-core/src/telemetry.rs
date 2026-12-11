@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::metrics::FrameStats;
+use crate::metrics::{DesktopStats, FrameStats};
 use crate::{Gpu, OsError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +125,8 @@ pub struct SessionSummary {
     /// Verity's own CPU use (service plus frame source) as a share of all cores.
     pub overhead_cpu_pct: f64,
     pub overhead_budget_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<DesktopStats>,
 }
 
 /// Light-mode budget from docs/03-telemetry.md.

@@ -47,7 +47,8 @@ so.
 | 📈 | **Frame capture** | Records every presented frame of a running game or app: average FPS, 1% and 0.1% lows, pacing, and stutters (hitches). | ✅ Working |
 | 🎯 | **GPU attribution** | Tells you which GPU a game is really rendering on, without touching the game. Catches the classic "laptop game running on integrated graphics". | ✅ Working |
 | 🩺 | **Doctor** | Finds the problems that cost real performance: wrong GPU, display stuck at 60 Hz, a charger that can't keep up, thermal throttling, background hogs, slow startup apps. Every finding comes with numbers. | 🔜 Next (M2) |
-| 💻 | **Everyday PC** | Measures what you notice when no game is running: desktop smoothness, apps freezing, slow boot, background work draining the battery, audio crackles from driver latency. | 📋 Planned (after M1, M2, M5) |
+| 💻 | **Desktop smoothness** | Measures Desktop Window Manager (`dwm.exe`) missed refreshes across active composition stretches (`verity record --desktop`), ignoring idle desktop gaps. | ✅ Implemented; live check open |
+| 🔋 | **Everyday PC (other)** | Measures apps freezing, slow boot, background work draining the battery, and audio crackles from driver latency. | 📋 Planned (after M2) |
 | ↩️ | **Reversible actions** | Every change is journaled before it is made and can be undone one at a time, per session, or all at once, even after a crash or power cut. | 📋 Planned (M3) |
 | 🎮 | **Session Mode** | Applies a profile when a game, or any app you choose, starts and puts everything back when it exits. Background work is slowed down, never killed. | 📋 Planned (M4) |
 | 🔍 | **Frame Story** | Matches each stutter to what the system was doing at that moment: a driver, a background process, a virus scan, a power change. | 📋 Planned (M5) |
@@ -103,10 +104,21 @@ Details: [`docs/02-architecture.md`](docs/02-architecture.md) and [`docs/03-tele
 ### Requirements
 
 - Windows 10 22H2 or Windows 11, x64
-- [Rust](https://rustup.rs/) (stable, `x86_64-pc-windows-msvc`)
-- [Visual Studio Build Tools 2022](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with the **Desktop development with C++** workload
+- [Rust](https://rustup.rs/) (stable, `x86_64-pc-windows-msvc`, with `clippy` and `rustfmt`)
+- [Visual Studio Build Tools 2022](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with the **Desktop development with C++** workload (provides MSVC `cl.exe`, `link.exe`, and the Windows SDK)
 - Git
 - Administrator rights, to install the service and to capture frames
+
+Quick setup with `winget`:
+
+```powershell
+# Rustup + MSVC toolchain (standard terminal)
+winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements --override "-y --default-toolchain stable-x86_64-pc-windows-msvc"
+rustup component add clippy rustfmt
+
+# Visual Studio Build Tools 2022 C++ workload (run in an elevated terminal)
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --accept-source-agreements --accept-package-agreements --override "--wait --passive --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
 
 ### Build
 
@@ -140,7 +152,16 @@ From an **elevated** terminal (Run as administrator):
 ```
 
 `install` copies the service and PresentMon into `C:\Program Files\Verity`, a folder standard users
-can't write to, and registers the service there. To remove everything:
+can't write to, and registers the service there. When updating after rebuilding, stop the running
+service first, reinstall, and start it again:
+
+```powershell
+.\target\debug\verity.exe service stop
+.\target\debug\verity.exe service install
+.\target\debug\verity.exe service start
+```
+
+To remove everything:
 
 ```powershell
 .\target\debug\verity.exe service uninstall
@@ -152,7 +173,7 @@ Recorded data stays in `C:\ProgramData\Verity` until you delete it.
 
 ```text
 verity system info [--json]
-verity record --pid <pid> | --exe <name> [--duration <seconds>]
+verity record (--pid <pid> | --exe <name> | --desktop) [--duration <seconds>]
 verity sessions list
 verity sessions show <id> [--json]
 verity sessions export <id> --csv <path>
@@ -178,6 +199,19 @@ This is a real run on the development laptop, against the test tool `framegen` w
 planted on purpose. Verity found all 20 and nothing else. *Lows* describe the slowest 1% and 0.1%
 of frames, so planted 67 ms stutters pull them down to about 15 FPS while the average stays near 60.
 
+Record desktop smoothness (`dwm.exe`, defaults to `--duration 10` when `--duration` is omitted):
+
+```powershell
+# Idle desktop vs smooth window vs GPU contention
+.\target\debug\verity.exe record --desktop --duration 10
+
+Start-Process .\target\debug\framegen.exe -ArgumentList "--fps","60","--duration","14"
+.\target\debug\verity.exe record --desktop --duration 12
+
+Start-Process .\target\debug\framegen.exe -ArgumentList "--gpu","integrated","--gpu-load","20","--duration","14"
+.\target\debug\verity.exe record --desktop --duration 12
+```
+
 ## Development
 
 ### Checks
@@ -202,7 +236,7 @@ when each stutter was planted.
 
 | Tool | Purpose |
 |---|---|
-| `framegen` | A synthetic "game": a Direct3D 11 window at a set frame rate, with stutters planted at known times and logged as ground truth. |
+| `framegen` | A synthetic "game": a Direct3D 11 window with `--fps`/`--uncapped`, `--cost-ms`, `--gpu integrated\|discrete`, `--gpu-load <n>`, and planted hitches (`--hitch-at`, `--hitch-ms`) logged as ground truth. |
 | `stress` | Load generators: `cpu`, `disk`, `mem`, and a do-nothing `decoy` process used as a false-positive control. |
 | `probes` | Small programs that check how Windows actually behaves on this machine before the code relies on it. |
 
@@ -241,7 +275,7 @@ was verified, is in [`docs/notes/STATUS.md`](docs/notes/STATUS.md).
 |---|---|---|
 | M0 | Skeleton: service, IPC, system info | ✅ Done |
 | M1 | Telemetry: frame capture, metrics, sessions | ✅ Automated criteria pass; real-game check open |
-| — | Desktop smoothness capture (`record --desktop`) | 📋 Planned, right after M1 |
+| — | Desktop smoothness capture (`record --desktop`) | ✅ Implemented; live check open |
 | M2 | Doctor: diagnostic rules, for gaming and everyday use | 🔜 Next |
 | M3 | Actions and journal | |
 | M4 | Session Mode, for games and chosen apps | |

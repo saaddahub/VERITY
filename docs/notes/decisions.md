@@ -2,6 +2,27 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-11-16 — Desktop capture & framegen GPU flags
+
+**Desktop smoothness ignores idle gaps and isolated blinks.** Probing `dwm.exe`
+with PresentMon 2.6.0 (Session 4, active → 2 s idle → active) showed that
+PresentMon `FrameTime` measures `CPUStart_N` to `CPUStart_{N+1}`, so an idle
+desktop waiting for screen changes emits 549 ms / 1215 ms intervals that the
+game hitch detector would falsely flag as hitches. `metrics::summarize_desktop`
+splits on intervals `> 200 ms`, ignores runs shorter than `15` contiguous
+frames (isolated cursor blinks), and counts missed refreshes (`> 1.5 ×` the
+display refresh period) only within active composition stretches.
+
+**`metrics::summarize` returns `0.0` `pacing_spread_ms` on empty slices.**
+Previously `percentile(&[], 75.0) - percentile(&[], 25.0)` produced `NaN`, which
+serialized to JSON `null` and broke deserialization of idle desktop captures
+with 0 post-warm-up frames.
+
+**`framegen` adds `--gpu integrated|discrete` and `--gpu-load <n>`.**
+`--gpu` selects the adapter via `IDXGIFactory6::EnumAdapterByGpuPreference`
+with `D3D_DRIVER_TYPE_UNKNOWN`, and `--gpu-load` performs offscreen 2048×2048
+`ClearRenderTargetView` + `CopyResource` work before `Present`.
+
 ## 2026-11-14 — M0
 
 **Pipe uses byte mode, not message mode** (`02-architecture.md` said message mode).

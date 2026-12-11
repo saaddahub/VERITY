@@ -272,6 +272,7 @@ mod tests {
             samples: 2,
             overhead_cpu_pct: 0.05,
             overhead_budget_pct: 0.3,
+            desktop: None,
         }
     }
 

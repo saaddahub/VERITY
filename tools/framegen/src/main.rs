@@ -5,25 +5,29 @@
 //! Test tooling: its Win32 calls live here, not in `verity-sys` (see
 //! docs/notes/decisions.md).
 //!
-//! shortcut: `--gpu-load` and `--hitch-on-event` from docs/11-roadmap.md are not
-//! implemented; add them when M2 (D050) and M5 (planted causes) need them.
+//! shortcut: `--hitch-on-event` from docs/11-roadmap.md is not implemented yet;
+//! add it when M5 (planted causes) needs it.
 
 use std::io::Write;
 use std::process::ExitCode;
 use std::str::FromStr;
 
-use windows::core::w;
+use windows::core::{w, Interface};
 use windows::Win32::Foundation::{HMODULE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11CreateDeviceAndSwapChain, ID3D11Texture2D, D3D11_CREATE_DEVICE_FLAG, D3D11_SDK_VERSION,
+    D3D11CreateDeviceAndSwapChain, ID3D11RenderTargetView, ID3D11Texture2D,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_FLAG,
+    D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_MODE_DESC, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    IDXGISwapChain, DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC, DXGI_SWAP_EFFECT_FLIP_DISCARD,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    CreateDXGIFactory2, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory6, IDXGISwapChain,
+    DXGI_CREATE_FACTORY_FLAGS, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+    DXGI_GPU_PREFERENCE_MINIMUM_POWER, DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC,
+    DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
@@ -34,15 +38,24 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const USAGE: &str = "usage: framegen [--fps <n> | --uncapped] [--cost-ms <x>]
+                [--gpu integrated|discrete] [--gpu-load <n>]
                 [--hitch-at <s1,s2,...> --hitch-ms <x>]
                 [--duration <s>] [--log <path>]
-defaults: --fps 60, --duration 10, --log framegen-truth.csv";
+defaults: --fps 60, --duration 10, --gpu-load 0, --log framegen-truth.csv";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GpuChoice {
+    Integrated,
+    Discrete,
+}
 
 #[derive(Debug, PartialEq)]
 struct Config {
     /// None = uncapped.
     fps: Option<f64>,
     cost_ms: f64,
+    gpu: Option<GpuChoice>,
+    gpu_load: u32,
     hitch_at_s: Vec<f64>,
     hitch_ms: f64,
     duration_s: f64,
@@ -53,6 +66,8 @@ fn parse(args: &[String]) -> Result<Config, String> {
     let mut c = Config {
         fps: Some(60.0),
         cost_ms: 0.0,
+        gpu: None,
+        gpu_load: 0,
         hitch_at_s: Vec::new(),
         hitch_ms: 50.0,
         duration_s: 10.0,
@@ -71,6 +86,22 @@ fn parse(args: &[String]) -> Result<Config, String> {
         match flag.as_str() {
             "--fps" => c.fps = Some(num()?),
             "--cost-ms" => c.cost_ms = num()?,
+            "--gpu" => {
+                c.gpu = Some(match value.as_str() {
+                    "integrated" => GpuChoice::Integrated,
+                    "discrete" => GpuChoice::Discrete,
+                    other => {
+                        return Err(format!(
+                            "bad value for --gpu: {other} (expected integrated or discrete)"
+                        ))
+                    }
+                });
+            }
+            "--gpu-load" => {
+                c.gpu_load = value
+                    .parse()
+                    .map_err(|_| format!("bad integer for --gpu-load: {value}"))?;
+            }
             "--hitch-ms" => c.hitch_ms = num()?,
             "--duration" => c.duration_s = num()?,
             "--log" => c.log = value.clone(),
@@ -183,16 +214,35 @@ fn run(c: &Config) -> Result<u64, Box<dyn std::error::Error>> {
         SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
         ..Default::default()
     };
+    let (adapter, driver_type) = match c.gpu {
+        Some(choice) => {
+            let pref = match choice {
+                GpuChoice::Integrated => DXGI_GPU_PREFERENCE_MINIMUM_POWER,
+                GpuChoice::Discrete => DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+            };
+            // SAFETY: valid factory flags; returns an owning COM pointer.
+            let factory: IDXGIFactory6 =
+                unsafe { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)) }?;
+            // SAFETY: `factory` is valid and `0` asks for the top preferred adapter.
+            let adapter1: IDXGIAdapter1 = unsafe { factory.EnumAdapterByGpuPreference(0, pref) }?;
+            (
+                Some(adapter1.cast::<IDXGIAdapter>()?),
+                D3D_DRIVER_TYPE_UNKNOWN,
+            )
+        }
+        None => (None, D3D_DRIVER_TYPE_HARDWARE),
+    };
+
     let mut swap_chain: Option<IDXGISwapChain> = None;
     let mut device = None;
     let mut context = None;
     // SAFETY: all out-pointers are valid locals; `desc` outlives the call.
-    // A null adapter picks the system default, which is what a game that does
-    // not choose an adapter gets.
+    // When `adapter` is None, D3D picks the system default (`D3D_DRIVER_TYPE_HARDWARE`).
+    // When `adapter` is Some, D3D11 requires `D3D_DRIVER_TYPE_UNKNOWN`.
     unsafe {
         D3D11CreateDeviceAndSwapChain(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
+            adapter.as_ref(),
+            driver_type,
             HMODULE::default(),
             D3D11_CREATE_DEVICE_FLAG(0),
             None,
@@ -215,6 +265,39 @@ fn run(c: &Config) -> Result<u64, Box<dyn std::error::Error>> {
         device.CreateRenderTargetView(&back_buffer, None, Some(&mut target))?;
     }
     let target = target.ok_or("no render target view")?;
+
+    let gpu_workload: Option<(ID3D11Texture2D, ID3D11Texture2D, ID3D11RenderTargetView)> =
+        if c.gpu_load > 0 {
+            let tex_desc = D3D11_TEXTURE2D_DESC {
+                Width: 2048,
+                Height: 2048,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                ..Default::default()
+            };
+            let (mut tex_a, mut tex_b, mut rtv_a) = (None, None, None);
+            // SAFETY: valid device, descriptor, and local out-pointers.
+            unsafe {
+                device.CreateTexture2D(&tex_desc, None, Some(&mut tex_a))?;
+                device.CreateTexture2D(&tex_desc, None, Some(&mut tex_b))?;
+                let a = tex_a.as_ref().ok_or("no gpu-load texture A")?;
+                device.CreateRenderTargetView(a, None, Some(&mut rtv_a))?;
+            }
+            Some((
+                tex_a.ok_or("no gpu-load texture A")?,
+                tex_b.ok_or("no gpu-load texture B")?,
+                rtv_a.ok_or("no gpu-load render target view")?,
+            ))
+        } else {
+            None
+        };
 
     let mut freq = 0i64;
     // SAFETY: `freq` is a valid out-parameter.
@@ -262,6 +345,15 @@ fn run(c: &Config) -> Result<u64, Box<dyn std::error::Error>> {
         }
 
         let shade = (frames % 120) as f32 / 120.0;
+        if let Some((tex_a, tex_b, rtv_a)) = &gpu_workload {
+            for _ in 0..c.gpu_load {
+                // SAFETY: `rtv_a`, `tex_a`, and `tex_b` are live textures owned by this thread.
+                unsafe {
+                    context.ClearRenderTargetView(rtv_a, &[shade, 0.2, 0.8, 1.0]);
+                    context.CopyResource(tex_b, tex_a);
+                }
+            }
+        }
         // SAFETY: `target` and `swap_chain` are live COM objects owned by this thread.
         unsafe {
             context.ClearRenderTargetView(&target, &[0.05, shade * 0.4, 0.3, 1.0]);
@@ -303,13 +395,18 @@ mod tests {
         assert_eq!((c.fps, c.duration_s), (Some(60.0), 10.0));
 
         let c = parse(&args(
-            "--uncapped --cost-ms 2.5 --hitch-at 3,1,2 --hitch-ms 80",
+            "--uncapped --cost-ms 2.5 --gpu discrete --gpu-load 15 --hitch-at 3,1,2 --hitch-ms 80",
         ))
         .unwrap();
         assert_eq!(c.fps, None);
         assert_eq!(c.cost_ms, 2.5);
+        assert_eq!(c.gpu, Some(GpuChoice::Discrete));
+        assert_eq!(c.gpu_load, 15);
         assert_eq!(c.hitch_at_s, [1.0, 2.0, 3.0]);
         assert_eq!(c.hitch_ms, 80.0);
+
+        let c = parse(&args("--gpu integrated")).unwrap();
+        assert_eq!(c.gpu, Some(GpuChoice::Integrated));
     }
 
     #[test]
@@ -317,6 +414,8 @@ mod tests {
         assert!(parse(&args("--fps")).is_err());
         assert!(parse(&args("--fps zero")).is_err());
         assert!(parse(&args("--fps 0")).is_err());
+        assert!(parse(&args("--gpu unknown")).is_err());
+        assert!(parse(&args("--gpu-load nope")).is_err());
         assert!(parse(&args("--nope 1")).is_err());
         assert!(parse(&args("--hitch-at 1,x")).is_err());
     }
