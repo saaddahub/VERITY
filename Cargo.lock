@@ -4014,6 +4014,7 @@ dependencies = [
  "verity-core",
  "verity-doctor",
  "verity-ipc",
+ "verity-lab",
  "verity-session",
  "verity-storage",
  "verity-store",

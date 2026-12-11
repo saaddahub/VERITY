@@ -2,6 +2,7 @@
 
 mod actions;
 mod doctor;
+mod lab;
 mod methods;
 mod net;
 mod rules;

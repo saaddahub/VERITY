@@ -60,10 +60,19 @@ pub struct Service {
     cpu: Mutex<crate::rules::CpuSampler>,
     /// Per-app network use while a client watches (docs/13-network.md).
     net: crate::net::NetMeter,
+    /// Experiments (docs/08-lab.md).
+    lab: crate::lab::Lab,
 }
 
 /// Most process rules one PC keeps.
 const MAX_RULES: usize = 200;
+
+#[derive(Deserialize)]
+struct LabPlanParams {
+    game_id: i64,
+    #[serde(default)]
+    scene: String,
+}
 
 #[derive(Deserialize)]
 struct RuleSetParams {
@@ -285,6 +294,14 @@ impl Service {
             presentmon.clone(),
             startup_notice,
         );
+        let scan: Arc<Mutex<crate::security::ScanState>> = Arc::default();
+        let lab = crate::lab::Lab::new(
+            store.clone(),
+            capturing.clone(),
+            presentmon.clone(),
+            session.clone(),
+            scan.clone(),
+        );
         (
             Self {
                 store,
@@ -292,7 +309,8 @@ impl Service {
                 presentmon,
                 session,
                 maintenance: tokio::sync::Mutex::new(()),
-                scan: Arc::default(),
+                scan,
+                lab,
                 cpu: Mutex::default(),
                 net: crate::net::NetMeter::default(),
             },
@@ -1171,6 +1189,7 @@ impl Handler for Service {
             "agent.foreground" => {
                 let p: ForegroundParams = params(p)?;
                 let _ = self.session.tx.send(Msg::Foreground(p.pid));
+                self.lab.foreground(p.pid);
                 if let Some(audio) = p.audio {
                     let _ = self
                         .session
@@ -1179,7 +1198,29 @@ impl Handler for Service {
                 }
                 // Audio matters only while a session runs (background actions
                 // skip apps playing sound), so the app lists it only then.
-                Ok(json!({ "ok": true, "want_audio": session_running(&self.session) }))
+                let want_audio = session_running(&self.session) || self.lab.busy();
+                Ok(json!({ "ok": true, "want_audio": want_audio }))
+            }
+
+            "lab.list" => self.lab.list().map_err(invalid),
+            "lab.get" => params::<IdParams>(p).and_then(|i| self.lab.get(i.id).map_err(invalid)),
+            "lab.new" => {
+                let id = params(p).and_then(|n| self.lab.create(n).map_err(invalid))?;
+                self.lab.get(id).map_err(invalid)
+            }
+            "lab.start" => {
+                let i: IdParams = params(p)?;
+                self.lab.start(i.id).await.map_err(invalid)
+            }
+            "lab.abort" => {
+                let i: IdParams = params(p)?;
+                self.lab.abort(i.id).await.map_err(invalid)?;
+                self.lab.get(i.id).map_err(invalid)
+            }
+            "lab.keep" => params::<IdParams>(p).and_then(|i| self.lab.keep(i.id).map_err(invalid)),
+            "lab.plan" => {
+                let h: LabPlanParams = params(p)?;
+                Ok(self.lab.plan_hint(h.game_id, &h.scene))
             }
 
             "doctor.run" => {

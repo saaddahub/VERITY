@@ -75,6 +75,9 @@ pub enum Msg {
     /// Processes with an active audio session, from the agent.
     Audio(Vec<u32>),
     LibraryChanged,
+    /// The Lab sets an experiment's arm: Some applies one session action to
+    /// the game (after putting back anything applied before), None puts it back.
+    Lab(Option<(ProcId, String)>, oneshot::Sender<()>),
     /// Process rules were added, changed, enabled or deleted.
     RulesChanged(Option<oneshot::Sender<()>>),
     Answer {
@@ -405,6 +408,28 @@ impl Runner {
 
     async fn on_msg(&mut self, msg: Msg) {
         match msg {
+            Msg::Lab(change, done) => {
+                // Session Mode is off during an experiment, so these are the
+                // Lab's changes only; consecutive B runs start from clean.
+                if let Some(text) = self.actions.revert_all() {
+                    self.notice("info", text, None, None);
+                }
+                if let Some((proc, id)) = change {
+                    let mut p =
+                        profile::load(lock(&self.store).profile(None).ok().flatten().as_deref());
+                    p.actions = [(
+                        id,
+                        profile::ActionSetting {
+                            enabled: true,
+                            params: Value::Null,
+                            proven_by: None,
+                        },
+                    )]
+                    .into();
+                    self.actions.apply(proc, &p);
+                }
+                let _ = done.send(());
+            }
             Msg::Proc(ProcEvent::Start {
                 pid,
                 create_time,
