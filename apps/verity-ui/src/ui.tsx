@@ -138,25 +138,21 @@ export function Icon({ name }: { name: IconName }) {
   );
 }
 
-/** Verity's mark: a checked V on a violet tile. */
+/** Verity's mark: the split V, white on a black tile (design/logo, small cut). */
 export function Logo() {
   return (
     <svg
       width="30"
       height="30"
-      viewBox="0 0 30 30"
+      viewBox="0 0 64 64"
       aria-label="Verity"
       role="img"
     >
-      <rect width="30" height="30" rx="9" fill="#8b7dff" />
-      <path
-        d="M8.5 10.5 15 21l6.5-10.5"
-        fill="none"
-        stroke="#0d0b1f"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <rect width="64" height="64" rx="15" fill="#000000" />
+      <g fill="#ffffff" transform="translate(6.6 6.4) scale(.8)">
+        <path d="M7 11h15l10 40h-6z" />
+        <path d="M45 11h6L39.5 51h-5.5z" />
+      </g>
     </svg>
   );
 }

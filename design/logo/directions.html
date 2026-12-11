@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Verity logo, round 2</title>
+<style>
+  body { margin: 0; background: #0f0f12; color: #f4f4f5; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #26262c; }
+  .cell { background: #0f0f12; padding: 24px; display: grid; gap: 16px; justify-items: start; }
+  .paper { background: #f4f2ee; color: #16151a; }
+  h2 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #8a8a94; }
+  .row { display: flex; gap: 16px; align-items: center; }
+  .word { font: 600 28px/1 "Segoe UI", system-ui, sans-serif; letter-spacing: .01em; }
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- A1: Roman V, heavy left stem, hairline right, cut serifs -->
+    <g id="a1">
+      <path d="M13 15h10l10.5 28L44 15h3.6L35 50h-4.2z"/>
+      <path d="M8 13h20v2.6H8zM40 13h12v2.6H40z"/>
+    </g>
+    <!-- A2: contrast V, no serifs -->
+    <g id="a2">
+      <path d="M10 13h11.5l11.8 31.5L44.6 13h4L35.2 51h-5z"/>
+    </g>
+    <!-- A3: split V, hairline stands apart by one measured gap -->
+    <g id="a3">
+      <path d="M10 13h11.5L33.5 47l-2.6 4z"/>
+      <path d="M44.6 13h4L35.4 51h-2.1z"/>
+    </g>
+    <!-- small-size cuts: thicker hairline so it survives 16 px -->
+    <g id="a2s"><path d="M8 11h14l11 31 10-31h8L36 53h-7z"/></g>
+  </defs>
+</svg>
+<div class="grid">
+  <div class="cell"><h2>A1 · Roman V</h2>
+    <div class="row"><svg width="128" height="128" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a1"/></svg>
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a1"/></svg>
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a1"/></svg></div>
+    <div class="row"><svg width="36" height="36" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a1"/></svg><span class="word">Verity</span></div>
+  </div>
+  <div class="cell"><h2>A2 · Contrast V</h2>
+    <div class="row"><svg width="128" height="128" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a2"/></svg>
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a2s"/></svg>
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a2s"/></svg></div>
+    <div class="row"><svg width="36" height="36" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a2"/></svg><span class="word">Verity</span></div>
+  </div>
+  <div class="cell"><h2>A3 · Split V</h2>
+    <div class="row"><svg width="128" height="128" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a3"/></svg>
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a3"/></svg>
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a3"/></svg></div>
+    <div class="row"><svg width="36" height="36" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#a3"/></svg><span class="word">Verity</span></div>
+  </div>
+  <div class="cell paper">
+    <div class="row">
+      <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.4 7) scale(.8)"><use href="#a1"/></g></svg>
+      <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#16151a"/><g fill="#f4f2ee" transform="translate(6.4 7) scale(.8)"><use href="#a1"/></g></svg>
+      <svg width="36" height="36" viewBox="0 0 64 64" fill="#16151a"><use href="#a1"/></svg>
+    </div>
+  </div>
+  <div class="cell paper">
+    <div class="row">
+      <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.4 6) scale(.8)"><use href="#a2"/></g></svg>
+      <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#16151a"/><g fill="#f4f2ee" transform="translate(6.4 6) scale(.8)"><use href="#a2"/></g></svg>
+      <svg width="36" height="36" viewBox="0 0 64 64" fill="#16151a"><use href="#a2"/></svg>
+    </div>
+  </div>
+  <div class="cell paper">
+    <div class="row">
+      <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.4 6) scale(.8)"><use href="#a3"/></g></svg>
+      <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#16151a"/><g fill="#f4f2ee" transform="translate(6.4 6) scale(.8)"><use href="#a3"/></g></svg>
+      <svg width="36" height="36" viewBox="0 0 64 64" fill="#16151a"><use href="#a3"/></svg>
+    </div>
+  </div>
+</div>
