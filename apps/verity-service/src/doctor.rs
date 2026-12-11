@@ -11,7 +11,7 @@ use verity_core::actions::ActionSys;
 use verity_core::metrics::{after_warmup, Thresholds};
 use verity_core::SystemInfoApi;
 use verity_doctor::{
-    AgentFacts, Config, DoctorContext, PowerMode, Report, SessionFacts, VolumeFacts,
+    AgentFacts, Config, DoctorContext, PowerMode, RemedyKind, Report, SessionFacts, VolumeFacts,
 };
 use verity_store::{GameRow, Store, StoreError};
 use verity_sys::actions::WinActionSys;
@@ -137,9 +137,56 @@ pub fn run(store: &Store, mut p: DoctorParams) -> Result<Report, StoreError> {
     }))
 }
 
+/// The Lab already found no help (or harm) from these actions on this game:
+/// Doctor stops suggesting them and says why (docs/08-lab.md, "Keeping a change").
+pub fn drop_tested(report: &mut Report, settled: &[String]) {
+    for f in &mut report.findings {
+        if f.remedy.kind != RemedyKind::LabSuggestion {
+            continue;
+        }
+        let before = f.remedy.actions.len();
+        f.remedy.actions.retain(|a| !settled.contains(&a.id));
+        if f.remedy.actions.len() < before {
+            f.remedy.steps.push(
+                "Already tested in the Lab on this game: it did not help, so Verity no longer suggests it."
+                    .into(),
+            );
+            if f.remedy.actions.is_empty() {
+                f.remedy.kind = RemedyKind::Guide;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lab_settled_actions_leave_doctor_suggestions() {
+        let finding = |actions: &[&str]| {
+            serde_json::json!({
+                "rule_id": "D020", "kind": "session", "severity": "medium",
+                "confidence": "medium", "title": "t", "evidence": [], "explanation": "e",
+                "remedy": {
+                    "kind": "lab_suggestion",
+                    "actions": actions.iter().map(|a| serde_json::json!({"id": a, "params": null})).collect::<Vec<_>>(),
+                    "steps": []
+                }
+            })
+        };
+        let mut r: Report = serde_json::from_value(serde_json::json!({
+            "schema": 1, "session_id": 1, "rules_checked": [],
+            "findings": [finding(&["sched.background_ecoqos", "sched.background_cpusets"]),
+                         finding(&["sched.background_ecoqos"])]
+        }))
+        .unwrap();
+        drop_tested(&mut r, &["sched.background_ecoqos".to_string()]);
+        assert_eq!(r.findings[0].remedy.actions.len(), 1);
+        assert_eq!(r.findings[0].remedy.kind, RemedyKind::LabSuggestion);
+        assert_eq!(r.findings[1].remedy.kind, RemedyKind::Guide);
+        assert!(r.findings[1].remedy.steps[0].contains("Lab"));
+    }
 
     #[test]
     fn drive_matching_and_bounds() {

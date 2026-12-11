@@ -1228,7 +1228,20 @@ impl Handler for Service {
                 let store = Arc::clone(&self.store);
                 let report = tokio::task::spawn_blocking(move || {
                     let s = store.lock().unwrap_or_else(|e| e.into_inner());
-                    crate::doctor::run(&s, p)
+                    let session = p.session_id;
+                    let mut report = crate::doctor::run(&s, p)?;
+                    if let Some(gid) = session
+                        .map(|id| s.bounds(id))
+                        .transpose()?
+                        .and_then(|b| b.game_id)
+                    {
+                        let settled: Vec<String> = crate::lab::settled_against(&s, gid)
+                            .into_iter()
+                            .map(|(id, _)| id)
+                            .collect();
+                        crate::doctor::drop_tested(&mut report, &settled);
+                    }
+                    Ok(report)
                 })
                 .await
                 .map_err(internal)?
