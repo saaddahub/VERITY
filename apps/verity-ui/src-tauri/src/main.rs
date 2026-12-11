@@ -4,8 +4,11 @@
 // A GUI app: never open a console window, in debug builds too.
 #![windows_subsystem = "windows"]
 
+mod art;
 mod changes;
+mod settings;
 mod storage;
+mod thumb;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -178,6 +181,18 @@ async fn session_trace(id: i64, chunks: u32) -> Res<Value> {
     Ok(json!({ "qpc": qpc, "ms": ms }))
 }
 
+/// A session's frame time in `thumb::COLS` columns, for art-less thumbnails.
+#[tauri::command]
+async fn session_thumb(id: i64, chunks: u32) -> Res<Value> {
+    let frames = all_frames(id, chunks).await?;
+    let ms: Vec<f32> = frames.iter().map(|f| f.frame_time_ms).collect();
+    let (lo, hi) = thumb::columns(&ms, thumb::COLS);
+    let opt = |v: Vec<f32>| -> Vec<Option<f32>> {
+        v.into_iter().map(|x| x.is_finite().then_some(x)).collect()
+    };
+    Ok(json!({ "lo": opt(lo), "hi": opt(hi) }))
+}
+
 /// Writes the session's frames to the Downloads folder and returns the path.
 #[tauri::command]
 async fn export_csv(app: tauri::AppHandle, id: i64, chunks: u32) -> Res<String> {
@@ -224,6 +239,65 @@ async fn session_stop() -> Res<Value> {
 #[tauri::command]
 async fn session_panic() -> Res<Value> {
     status_call("session.panic", json!({})).await
+}
+
+/// The session profile: the default one (`game_id` none) or a game's own.
+#[tauri::command]
+async fn profile_get(game_id: Option<i64>) -> Res<Value> {
+    call("profile.get", json!({ "game_id": game_id })).await
+}
+
+/// The service validates the profile and drops what it does not know.
+#[tauri::command]
+async fn profile_set(game_id: Option<i64>, profile: Value) -> Res<Value> {
+    call(
+        "profile.set",
+        json!({ "game_id": game_id, "profile": profile }),
+    )
+    .await
+}
+
+/// Process rules (docs/12-process-rules.md). The service validates every rule.
+#[tauri::command]
+async fn topology_get() -> Res<Value> {
+    call("topology.get", json!({})).await
+}
+
+#[tauri::command]
+async fn processes_live() -> Res<Value> {
+    call("processes.live", json!({})).await
+}
+
+/// Per-app network rates (docs/13-network.md); the service traces only while asked.
+#[tauri::command]
+async fn net_live() -> Res<Value> {
+    call("net.live", json!({})).await
+}
+
+/// Router latency over about 10 s (docs/13-network.md, "Network test").
+#[tauri::command]
+async fn net_test() -> Res<Value> {
+    call("net.test", json!({})).await
+}
+
+#[tauri::command]
+async fn rules_list() -> Res<Value> {
+    call("rules.list", json!({})).await
+}
+
+#[tauri::command]
+async fn rules_set(rule: Value) -> Res<Value> {
+    call("rules.set", json!({ "rule": rule })).await
+}
+
+#[tauri::command]
+async fn rules_enable(id: i64, on: bool) -> Res<Value> {
+    call("rules.enable", json!({ "id": id, "on": on })).await
+}
+
+#[tauri::command]
+async fn rules_delete(id: i64) -> Res<Value> {
+    call("rules.delete", json!({ "id": id })).await
 }
 
 #[tauri::command]
@@ -302,6 +376,23 @@ fn security_open() -> Res<()> {
     verity_sys::wsc::open_windows_security().map_err(|e| e.to_string())
 }
 
+/// Doctor's findings: static rules, plus the session's when given. The
+/// per-user facts are read here, in the user's own session.
+#[tauri::command]
+async fn doctor_run(session_id: Option<i64>) -> Res<Value> {
+    let games = call("games.list", json!({})).await?;
+    let facts = tauri::async_runtime::spawn_blocking(move || {
+        verity_ipc::agent::doctor_facts(&verity_ipc::agent::game_exes(&games))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    call(
+        "doctor.run",
+        json!({ "session_id": session_id, "agent": facts }),
+    )
+    .await
+}
+
 #[tauri::command]
 async fn story_get(id: i64) -> Res<Value> {
     call("story.get", json!({ "id": id })).await
@@ -332,12 +423,16 @@ fn report_foreground() {
         };
         let (mut last, mut last_audio) = (None, None);
         let mut tick = 0u64;
+        // The service says when it needs audio: only while a session runs.
+        let mut want_audio = false;
         loop {
             tick = tick.wrapping_add(1);
             std::thread::sleep(Duration::from_millis(500));
             let now = verity_sys::agent::foreground_pid();
-            // Audio sessions every 2 s: background actions skip apps playing sound.
-            let audio = if tick.is_multiple_of(4) {
+            // Audio sessions every 2 s during a session: background actions skip apps playing sound.
+            let audio = if !want_audio {
+                None
+            } else if tick.is_multiple_of(4) {
                 verity_sys::agent::audio_pids().ok().map(|mut a| {
                     a.sort_unstable();
                     a
@@ -349,8 +444,13 @@ fn report_foreground() {
             // A report at least every 5 s tells the service the app is running.
             if now != last || audio != last_audio || tick.is_multiple_of(10) {
                 let msg = json!({ "pid": pid, "audio": audio });
-                if rt.block_on(call("agent.foreground", msg)).is_ok() {
+                if let Ok(reply) = rt.block_on(call("agent.foreground", msg)) {
                     (last, last_audio) = (now, audio);
+                    let wanted = reply["want_audio"].as_bool().unwrap_or(false);
+                    if wanted && !want_audio {
+                        tick = 3; // read audio on the next pass, not up to 2 s later
+                    }
+                    want_audio = wanted;
                 }
             }
         }
@@ -405,11 +505,25 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Brings the window back, building it again if it was closed.
 fn show(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        return;
+    }
+    let Some(config) = app.config().app.windows.first().cloned() else {
+        return;
+    };
+    match tauri::WebviewWindowBuilder::from_config(app, &config).and_then(|b| b.build()) {
+        Ok(w) => {
+            let _ = w.set_focus();
+        }
+        Err(e) => {
+            let _ =
+                verity_sys::agent::error_box("Verity", &format!("Could not open the window: {e}"));
+        }
     }
 }
 
@@ -427,17 +541,23 @@ fn main() {
         .manage(storage::Storage::default())
         .setup(|app| {
             tray(app)?;
+            // Started with Windows: tray only until the user opens the window.
+            if std::env::args().any(|a| a == settings::TRAY_ARG) {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.destroy();
+                }
+            }
             Ok(())
         })
-        // Closing the window keeps Verity in the tray, so the panic hotkey and
-        // tray command still work. Quit from the tray menu.
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
+        // Closing the window destroys it, so its WebView2 processes (about
+        // 440 MB measured) go too; the tray, panic hotkey and agent stay.
         .invoke_handler(tauri::generate_handler![
+            art::cover_art,
+            session_thumb,
+            settings::startup_get,
+            settings::startup_set,
+            settings::settings_export,
+            settings::settings_read,
             changes::changes_catalog,
             changes::changes_list,
             changes::changes_startup_items,
@@ -449,12 +569,23 @@ fn main() {
             session_enable,
             session_stop,
             session_panic,
+            profile_get,
+            profile_set,
+            topology_get,
+            processes_live,
+            rules_list,
+            rules_set,
+            rules_enable,
+            rules_delete,
+            net_live,
+            net_test,
             games_list,
             games_scan,
             games_add,
             games_remove,
             games_answer,
             story_get,
+            doctor_run,
             story_export,
             security_status,
             scan_start,
@@ -487,10 +618,20 @@ fn main() {
             storage::storage_health,
             storage::storage_optimize
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
             // No console in a GUI app; the message box is the only place to say it.
             let _ = verity_sys::agent::error_box("Verity", &format!("Verity could not start: {e}"));
             std::process::exit(1);
+        })
+        .run(|_, event| {
+            // The window closing is not the app quitting: Verity stays in the
+            // tray (hotkey, Session Mode reports) until Quit, which passes a code.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
         });
 }

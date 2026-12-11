@@ -1,0 +1,266 @@
+/* ---------- Processes screen ---------- */
+.proc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 120px minmax(150px, 0.8fr);
+  gap: 16px;
+  align-items: center;
+  padding: 10px 20px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+}
+.proc-row.head {
+  border-top: 0;
+  padding-top: 13px;
+  padding-bottom: 9px;
+}
+.proc-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.proc-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.proc-row.head > :nth-child(2) {
+  text-align: right;
+}
+.proc-prio {
+  color: var(--ink-2);
+}
+.proc-act {
+  justify-self: end;
+  text-align: right;
+}
+.proc-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--spot-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spot) 50%, transparent);
+}
+.proc-paused {
+  color: var(--look);
+}
+.link.danger-link {
+  color: var(--fix);
+}
+.link.danger-link:hover {
+  color: #f4867f;
+}
+.link[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.proc-cpu {
+  padding: 16px 20px;
+  display: grid;
+  gap: 14px;
+}
+.proc-cpu .chg-what {
+  margin: 0;
+  max-width: none;
+}
+.core-map {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.core {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-m);
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  min-width: 76px;
+}
+.core-label {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.core-threads {
+  display: flex;
+  gap: 4px;
+}
+.thread {
+  width: 22px;
+  height: 10px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--spot) 55%, var(--raised));
+}
+.core.eff .thread {
+  background: color-mix(in srgb, var(--ok) 45%, var(--raised));
+}
+
+.proc-edit {
+  margin-top: 20px;
+  padding: 18px 20px;
+}
+.proc-edit form {
+  display: grid;
+  gap: 14px;
+}
+.proc-edit h2 {
+  margin: 0;
+  font: 700 16px/1.25 var(--text);
+}
+.proc-fields {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 14px 18px;
+  align-items: start;
+}
+.proc-fields > label {
+  padding-top: 9px;
+  font-weight: 600;
+}
+.proc-fields .hint {
+  margin: 6px 0 0;
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+.proc-input {
+  font: 14px/1.3 var(--text);
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--rule);
+  color: var(--ink);
+  width: min(100%, 360px);
+}
+.proc-input::placeholder {
+  color: var(--ink-3);
+}
+.proc-input:focus-visible {
+  outline: 2px solid var(--spot);
+  outline-offset: 1px;
+}
+.proc-input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px var(--fix);
+}
+.thread-pick {
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 14px;
+}
+.thread-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.thread-opt input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--spot);
+  margin: 0;
+}
+
+@container sheet (max-width: 640px) {
+  .proc-row {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+  .proc-row.head {
+    display: none;
+  }
+  .proc-prio {
+    grid-column: 1;
+  }
+  .proc-act {
+    grid-column: 1 / -1;
+    justify-self: start;
+    text-align: left;
+  }
+}
+@media (max-width: 720px) {
+  .proc-fields {
+    grid-template-columns: 1fr;
+  }
+  .proc-fields > label {
+    padding-top: 0;
+  }
+}
+
+/* ---------- Network screen ---------- */
+.net-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 110px) 190px;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 20px;
+  border-top: 1px solid var(--rule-soft);
+  font-size: 14px;
+}
+.net-row.head {
+  border-top: 0;
+  padding-top: 13px;
+  padding-bottom: 9px;
+}
+.net-row.head > :not(:first-child) {
+  text-align: right;
+}
+.net-total {
+  color: var(--ink-2);
+}
+.net-level {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.net-level select {
+  width: 108px;
+}
+.net-kb {
+  width: 76px;
+}
+.net-test {
+  padding: 16px 20px;
+}
+.net-test p {
+  margin: 12px 0 0;
+  max-width: 68ch;
+}
+.net-test > p:first-child {
+  margin: 0 0 12px;
+}
+.net-results {
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.net-results th,
+.net-results td {
+  padding: 6px 16px 6px 0;
+  text-align: right;
+}
+.net-results th[scope="row"],
+.net-results thead th:first-child {
+  text-align: left;
+}
+@container sheet (max-width: 560px) {
+  .net-row {
+    grid-template-columns: minmax(0, 1fr) 96px 96px 120px;
+  }
+  .net-row.head {
+    display: none;
+  }
+  .net-total {
+    display: none;
+  }
+}

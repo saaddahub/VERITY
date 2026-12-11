@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Verity split V</title>
+<style>
+  body { margin: 0; background: #0f0f12; color: #f4f4f5; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: #26262c; }
+  .cell { background: #0f0f12; padding: 24px; display: grid; gap: 16px; justify-items: start; }
+  .paper { background: #f4f2ee; }
+  h2 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #8a8a94; }
+  .row { display: flex; gap: 16px; align-items: center; }
+</style>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <!-- before: the round-2 sketch -->
+    <g id="old"><path d="M10 13h11.5L33.5 47l-2.6 4z"/><path d="M44.6 13h4L35.4 51h-2.1z"/></g>
+    <!-- S1: both strokes end on one baseline, a narrow even channel between them -->
+    <g id="s1"><path d="M9 13h12l11.2 38H28.6z"/><path d="M45 13h3.4L37 51h-2.6z"/></g>
+    <!-- S2: the hairline stops short of the baseline, a lighter touch -->
+    <g id="s2"><path d="M9 13h12l11.2 38H28.6z"/><path d="M45 13h3.4L38 46h-2.6z"/></g>
+    <!-- small cut of S1: wider gap and hairline so both survive 16 px -->
+    <g id="s1s"><path d="M7 11h15l10 40h-6z"/><path d="M45 11h6L39.5 51h-5.5z"/></g>
+  </defs>
+</svg>
+<div class="grid">
+  <div class="cell"><h2>Before</h2>
+    <div class="row"><svg width="128" height="128" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#old"/></svg>
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#old"/></svg>
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#old"/></svg></div>
+  </div>
+  <div class="cell"><h2>S1 · Even channel</h2>
+    <div class="row"><svg width="128" height="128" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#s1"/></svg>
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#s1s"/></svg>
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#s1s"/></svg></div>
+  </div>
+  <div class="cell"><h2>S2 · Short hairline</h2>
+    <div class="row"><svg width="128" height="128" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#s2"/></svg>
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#s2"/></svg>
+      <svg width="16" height="16" viewBox="0 0 64 64" fill="#f4f4f5"><use href="#s2"/></svg></div>
+  </div>
+  <div class="cell paper"><div class="row">
+    <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.4 6.4) scale(.8)"><use href="#old"/></g></svg>
+    <svg width="24" height="24" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.4 6.4) scale(.8)"><use href="#old"/></g></svg></div></div>
+  <div class="cell paper"><div class="row">
+    <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.6 6.4) scale(.8)"><use href="#s1"/></g></svg>
+    <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#16151a"/><g fill="#f4f2ee" transform="translate(6.6 6.4) scale(.8)"><use href="#s1"/></g></svg>
+    <svg width="24" height="24" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.6 6.4) scale(.8)"><use href="#s1s"/></g></svg></div></div>
+  <div class="cell paper"><div class="row">
+    <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.6 7.4) scale(.8)"><use href="#s2"/></g></svg>
+    <svg width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#16151a"/><g fill="#f4f2ee" transform="translate(6.6 7.4) scale(.8)"><use href="#s2"/></g></svg>
+    <svg width="24" height="24" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#8b7dff"/><g fill="#0d0b1f" transform="translate(6.6 7.4) scale(.8)"><use href="#s2"/></g></svg></div></div>
+</div>

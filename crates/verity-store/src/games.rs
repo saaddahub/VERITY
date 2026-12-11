@@ -60,9 +60,9 @@ impl Store {
             match existing {
                 Some(id) => {
                     r.updated += tx.execute(
-                        "UPDATE games SET name = ?2, source = ?3, launcher_id = ?4
-                         WHERE id = ?1 AND (name, source, ifnull(launcher_id, ''))
-                               IS NOT (?2, ?3, ifnull(?4, ''))",
+                        "UPDATE games SET name = ?2, source = ?3, launcher_id = ?4, removed_utc = NULL
+                         WHERE id = ?1 AND ((name, source, ifnull(launcher_id, ''))
+                               IS NOT (?2, ?3, ifnull(?4, '')) OR removed_utc IS NOT NULL)",
                         params![id, g.name, g.source, g.launcher_id],
                     )?;
                 }
@@ -77,7 +77,8 @@ impl Store {
             }
         }
         let stale: Vec<i64> = {
-            let mut stmt = tx.prepare("SELECT id, exe_path, source FROM games")?;
+            let mut stmt =
+                tx.prepare("SELECT id, exe_path, source FROM games WHERE removed_utc IS NULL")?;
             let rows = stmt
                 .query_map([], |row| {
                     Ok((
@@ -102,7 +103,13 @@ impl Store {
                 [id],
                 |row| row.get(0),
             )?;
-            if !used {
+            if used {
+                // Kept for its sessions and profile, gone from the library.
+                r.removed += tx.execute(
+                    "UPDATE games SET removed_utc = ?2 WHERE id = ?1",
+                    params![id, now],
+                )?;
+            } else {
                 tx.execute("DELETE FROM profiles WHERE game_id = ?1", [id])?;
                 r.removed += tx.execute("DELETE FROM games WHERE id = ?1", [id])?;
             }
@@ -151,7 +158,7 @@ impl Store {
     pub fn games(&self) -> Result<Vec<GameRow>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, exe_path, source, launcher_id, added_utc
-             FROM games ORDER BY name COLLATE NOCASE, id",
+             FROM games WHERE removed_utc IS NULL ORDER BY name COLLATE NOCASE, id",
         )?;
         let rows = stmt
             .query_map([], |r| {
@@ -311,8 +318,15 @@ mod tests {
                 [id],
             )
             .unwrap();
+        // Uninstalled: hidden from the library, kept for its session.
         let r = s.sync_games(&["steam"], &[], &GONE).unwrap();
-        assert_eq!(r.removed, 0);
+        assert_eq!(r.removed, 1);
+        assert!(s.games().unwrap().is_empty());
+        assert_eq!(s.sync_games(&["steam"], &[], &GONE).unwrap().removed, 0);
+        // Reinstalled: back, same id.
+        s.sync_games(&["steam"], &[g("A", r"C:\a.exe", "steam")], &GONE)
+            .unwrap();
+        assert_eq!(s.games().unwrap()[0].id, id);
         s.remove_game(id).unwrap();
         assert!(s.games().unwrap().is_empty());
         let linked: Option<i64> = s

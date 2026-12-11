@@ -3918,6 +3918,11 @@ dependencies = [
 [[package]]
 name = "verity-doctor"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verity-core",
+]
 
 [[package]]
 name = "verity-framegen"
@@ -3948,11 +3953,18 @@ version = "0.1.0"
 name = "verity-probes"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "tracing",
+ "verity-actions",
  "verity-core",
+ "verity-doctor",
+ "verity-ipc",
  "verity-session",
  "verity-storage",
+ "verity-store",
  "verity-sys",
+ "verity-telemetry",
 ]
 
 [[package]]
@@ -3968,6 +3980,7 @@ dependencies = [
  "tracing-subscriber",
  "verity-actions",
  "verity-core",
+ "verity-doctor",
  "verity-ipc",
  "verity-session",
  "verity-storage",
@@ -4031,6 +4044,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "tokio",
+ "tracing",
  "verity-core",
  "windows 0.61.3",
  "windows-core 0.61.2",

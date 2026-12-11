@@ -90,8 +90,8 @@ Background actions never touch:
 | `sched.background_ecoqos` | Marks eligible background processes as efficiency-class | `SetProcessInformation(ProcessPowerThrottling)` with `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`; prior state read with `GetProcessInformation` (verified). A process that set the control bit with the state off (asked not to be slowed) is left alone. | Low | On |
 | `sched.background_cpusets` | On hybrid CPUs, steers eligible background processes to efficiency cores | `GetSystemCpuSetInformation` to find the lowest `EfficiencyClass` set; `SetProcessDefaultCpuSets`. Not applicable on non-hybrid CPUs. Newly started background processes are handled by watching process-start events. | Low | On (hybrid only) |
 | `sched.game_priority` | Raises the game's priority class one step | `SetPriorityClass(ABOVE_NORMAL_PRIORITY_CLASS)` with a handle opened for `PROCESS_SET_INFORMATION` only. If access is denied, skip silently. Never `HIGH`, never `REALTIME`. Not applied to games on the anti-cheat caution list (see `09-safety.md`). | Medium | Off; Lab first |
-| `services.session_pause` | Stops a small allowlisted set of services for the session and restarts them after | Service Control Manager. Allowlist v1: Windows Search indexer only. Snapshot records prior running state and start type; start type is never changed. | Medium | Off |
-| `memory.standby_purge` | Clears the standby cache once, at session start, only when gated | `NtSetSystemInformation` memory-list command **(verify)**; needs `SeProfileSingleProcessPrivilege`. Gate: available memory < 15% and standby cache > 25% of total. One-shot; nothing to revert. | Medium | Off |
+| `services.session_pause` | Stops a small allowlisted set of services for the session and restarts them after | Service Control Manager (`ControlService` stop, `StartServiceW`, waiting up to 15 s for each). Allowlist v1: `WSearch` (Windows Search indexer) only, compiled in; revert starts only allowlisted names whatever the snapshot says. Snapshot records which were running; start type is never read or changed. | Medium | Off; switch on the Changes screen |
+| `memory.standby_purge` | Clears the standby cache once, at session start, only when gated | Undocumented `NtSetSystemInformation(SystemMemoryListInformation = 80, MemoryPurgeStandbyList = 4)` in `verity-sys::undocumented`, with `SeProfileSingleProcessPrivilege` enabled only for the call **(verify: admin test `standby_purge`)**. Sizes from documented sources: `GlobalMemoryStatusEx` and the three `\Memory\Standby Cache * Bytes` counters. Gate: **free** memory (available minus standby, since Windows counts standby inside available) < 15% of total and standby cache > 25% of total. One-shot; nothing to revert. | Medium | Off |
 
 ### Persistent scope, executed by the agent (per-user settings)
 
@@ -99,7 +99,7 @@ Background actions never touch:
 |---|---|---|---|---|
 | `gpu.preference` | Sets a game exe to the high-performance GPU | `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, value named by the full exe path, data `GpuPreference=2;` | Low | Suggested |
 | `display.max_refresh` | Sets the display to its highest refresh rate at the current resolution | `EnumDisplaySettingsExW`, `ChangeDisplaySettingsExW` with test first, then update registry | Low | Suggested |
-| `dx.global_settings` | Enables optimizations for windowed games and variable refresh | Same key, value `DirectXUserGlobalSettings` **(verify)** exact token names | Low | Suggested |
+| `dx.global_settings` | Enables optimizations for windowed games and variable refresh | Same key, string value `DirectXUserGlobalSettings`: sets `SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;` and keeps other tokens (`AutoHDREnable`). Token names verified on build 26200 in the strings of `directxdatabasehelper.dll` and `dxgi.dll`; undo restores the old string or removes the value. | Low | Suggested |
 | `gamemode.enable` | Turns on Game Mode | `HKCU\Software\Microsoft\GameBar`: `AutoGameModeEnabled` = 1, and `AllowAutoGameMode` = 1 when present (older builds); either at 0 means off, absent means on. Both present on the dev laptop. | Low | Suggested |
 | `startup.disable_item` | Disables one startup entry the same way Task Manager does | `HKCU\...\Explorer\StartupApproved\Run` and `\StartupFolder`, 12-byte value: first byte odd = disabled (`03 00 00 00` + FILETIME), even = enabled (`02` + zeros); verified against the entries Task Manager wrote on the dev laptop. Current-user items only in v1 (machine-wide items need an HKLM write). Never deletes the Run entry itself. | Low | Per item, user picks |
 
@@ -107,7 +107,7 @@ Background actions never touch:
 
 | ID | What it does | Mechanism | Risk | Default |
 |---|---|---|---|---|
-| `sched.game_priority_ifeo` | Sets a per-exe default priority without ever opening the game process | `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exe>\PerfOptions`, `CpuPriorityClass` **(verify)** value mapping | Medium | Off; Lab first |
+| `sched.game_priority_ifeo` | Sets a per-exe default priority without ever opening the game process | `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exe>\PerfOptions`, `CpuPriorityClass` = 6 (Above normal) **(verify: admin test `ifeo_priority` starts a process and reads its class)**. The key path is a constant in `verity-sys::ifeo`; `<exe>` must be a bare file name. The service accepts only a library game outside strict passive mode, and never overrules a priority someone else set. Undo removes the value, and `PerfOptions` and the exe key when nothing else is in them. | Medium | Off; Lab first |
 | `gpu.hags_toggle` | Toggles hardware-accelerated GPU scheduling | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, `HwSchMode`; needs reboot | Medium | Off; Lab long-form only; ask the human |
 
 ### Experimental (off, hidden behind an "experimental" setting, Lab only)
@@ -121,7 +121,7 @@ Background actions never touch:
 
 | ID | Spec | Scope |
 |---|---|---|
-| `rule.apply` (CPU set, affinity, priority up to Above normal, efficiency, memory priority, I/O priority) | `12-process-rules.md` | Session, process-targeted, applied per matching process |
+| `rule.apply` (CPU set, affinity, priority up to Above normal, efficiency, memory priority, I/O priority) | `12-process-rules.md` | Session, process-targeted, applied per matching process by the rule engine only (`actions.apply` refuses it). v1: CPU sets, priority, efficiency, memory priority; revert is per setting |
 | `sched.restraint` | `12-process-rules.md` | Session, background, off until proven |
 | `net.app_upload_limit`, `net.app_dscp` | `13-network.md` | Persistent or session, machine |
 | `net.app_block` | `13-network.md` | Persistent, machine |

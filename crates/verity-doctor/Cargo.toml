@@ -5,3 +5,6 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+verity-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

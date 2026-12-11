@@ -14,6 +14,8 @@ verity-core.workspace = true
 tokio.workspace = true
 # Defender status and scan results go over IPC and to the app.
 serde.workspace = true
+# Logs the safe fallback when the handle-free process snapshot is unavailable.
+tracing.workspace = true
 # The `implement` macro for the Disk Cleanup progress callback expands to windows_core paths.
 windows-core = "0.61"
 
@@ -51,4 +53,11 @@ features = [
     "Win32_System_SecurityCenter",
     "Win32_System_Pipes",
     "Win32_Media_Audio",
+    "Win32_System_Ioctl",
+    "Win32_System_IO",
+    "Win32_System_Services",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_Networking_WinSock",
+    "Win32_NetworkManagement_Ndis",
 ]

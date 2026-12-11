@@ -1,7 +1,10 @@
 //! The Verity Windows service (LocalSystem). Registered by `verity service install`.
 
 mod actions;
+mod doctor;
 mod methods;
+mod net;
+mod rules;
 mod security;
 mod session_mode;
 mod storage;
@@ -48,6 +51,7 @@ fn run() -> anyhow::Result<()> {
     if let Err(e) = verity_sys::etw::stop_by_name(story_capture::KERNEL_SESSION) {
         tracing::warn!("could not clear an old kernel trace: {e}");
     }
+    let _ = verity_sys::etw::stop_by_name(net::SESSION);
     let store = verity_store::Store::open(&data.join("verity.db")).context("open database")?;
     // Crash recovery: session changes left open by a crash or power cut are
     // put back before anything else (docs/05-actions.md).

@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-01
+Last updated: 2026-12-11
 
 ## What Verity is
 
@@ -36,6 +36,31 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.1% lows, stutter (hitch) detection, GPU attribution, SQLite sessions, CSV
   export. Real-game check: Forza Horizon 5, 68.0 FPS average / 40.1 1% low,
   matching the owner's in-game counter.
+- **M2 Doctor, built** (2026-12-08, built here at the owner's request): 15
+  rules (graphics path, power, background CPU, drives, startup, Game Mode,
+  GPU/CPU-bound and frame cap), each with numbers as evidence and a fix where
+  the catalog has one. `verity doctor`, the app's Checkup on Home and "What
+  held this session back" on each session, with "Fix it" buttons. Verified on
+  the laptop: Balanced power mode, Game Mode off, missing GPU preferences,
+  integrated-GPU session, VALORANT CPU-bound. Admin checks
+  (`tools\m2-admin.ps1`) not run yet.
+- **Phase 2 actions** (2026-12-08): `dx.global_settings`, `memory.standby_purge`
+  (gate fixed), `services.session_pause`, strict passive detection,
+  `sched.game_priority_ifeo`, and a "During game sessions" section on Changes.
+  `power.session_scheme` waits for the Lab. Admin checks (`tools\phase2-admin.ps1`)
+  not run yet.
+- **M10 Process Rules v1** (2026-12-08): rules by exe name (CPU sets or preset,
+  priority up to Above normal, efficiency, memory priority), journaled
+  `rule.apply`, service rule engine, Processes screen with live list and core
+  map. Rules on games are paused until the Lab. Admin checks
+  (`tools\m10-admin.ps1`) not run yet.
+- **M11 Network, built** (meter 2026-12-08, controls 2026-12-11): `net.live`
+  meter; a level per app on the Network screen (Critical, High, Normal, Low
+  with upload limit, Blocked) through Windows QoS policies and firewall rules;
+  "Hold back Windows Update downloads" during sessions; "Do not use NLA" asked
+  before the first priority tag (owner approved, may need a restart); router
+  latency test. Admin checks (`tools\m11-admin.ps1`) and the manual roadmap
+  checks not run yet.
 - **M3 Actions and journal, complete** (2026-11-26, built here because the
   co-developer's M3 never reached GitHub; owner's call). Seven actions (power
   mode, efficiency mode, efficiency cores, GPU preference, max refresh, Game
@@ -63,26 +88,58 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   folder" run in the app (path never reaches the service), "Scans during
   play" note from Frame Story. The laptop runs **Bitdefender, so Defender is
   off** and real scans cannot be tested here; scans are unit-tested only.
+- **Performance programme, Phase 1 done** (2026-12-01; owner approved a
+  three-phase plan: 1 every launcher, 2 finish approved catalog actions,
+  3 new deep levers needing approval). Library now also finds Riot, Ubisoft,
+  EA, Battle.net, Rockstar, Amazon via Windows' installed-apps list (VALORANT
+  verified; others unit-tested). Safety fix: process lists open no process,
+  and `actions.apply` refuses games and anti-cheat, so Verity holds no handle
+  to any game. See `docs/notes/decisions.md`.
+- **Games found without a launcher** (2026-12-01): repacks and standalone
+  installs are recognised by their game files (engine and game-SDK files),
+  not by name or publisher. The library rescans every 10 minutes while idle,
+  when the app opens and after each session; uninstalled games drop off once
+  their exe is gone, even if they have sessions.
+- **App redesign, art-first** (2026-12-01): the "Workshop Inspection Report"
+  look was rejected by the owner. New direction modelled on Medal's desktop
+  app (structure and finish only, not its brand): dark theme, Inter, icon
+  rail, status strip, game cover art from Steam's local cache, rebuilt Home,
+  Games and Sessions, last session's frame-time graph on Home. Contract in
+  `.impeccable/surfaces/apps-verity-ui.md`.
+- **Background footprint** (2026-12-01): closing the window now destroys it
+  and only the tray stays: 37 MB and 0.05% of one core, down from 472 MB and
+  0.78% with the window open. Service game check runs every 5 s; audio
+  sessions are listed only during a session; the page stops polling while
+  minimised. Measurements in `docs/notes/decisions.md`.
+- **Brand and Settings** (2026-12-11): new logo, the split V, white on a
+  black tile (`design/logo/`, app icons regenerated). The accent is red
+  (`--spot` #dc2626, `--spot-text` #ff7a7a for text). A Settings screen holds
+  Session Mode, recording detail, never-touch programs, start with Windows
+  (current user's Run key, `--tray`) and export or import of
+  `verity-settings.json`. Owner asked about cloud accounts and sync: advised
+  no for now (SYSTEM service pulling remote config, settings are
+  machine-specific); a settings file now, optional OneDrive-folder sync later.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
 ## Next (in order)
 
-0. **Owner, elevated:** reinstall the service so the new Security methods
-   run (`tools\m3-admin.ps1` reinstalls it from this build), open the Security screen
-   and press "Open Windows Security". M12's manual check is also still open
-   (free space with the suggestions, restore one file).
-   Next milestone: **M10 Process Rules** (`docs/12-process-rules.md`), now that
-   M3 is done; then M11 Network Control. Safety amendments are approved.
-1. **M2 Doctor is still the co-developer's** (not on GitHub). M3 is done
-   here: if they push their own M3, reconcile with `crates/verity-actions`
-   rather than keeping two. Then add Frame Story rules D030–D034 to M2.
+0. **Owner, elevated** (one administrator terminal, in this order):
+   `tools\m2-admin.ps1` (reinstalls the service from this build and runs the
+   Doctor checks), `tools\phase2-admin.ps1`, `tools\m10-admin.ps1`, then
+   `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`). Also still
+   open: M12's manual check (free space, restore one file) and D003 (set the
+   display to 60 Hz, run `verity doctor`, set it back).
+1. **M11 manual checks** (list in `docs/notes/STATUS.md`): upload limit
+   accuracy, DSCP on the wire, block and unblock a real app. Then Phase 3
+   (GPU driver profiles, hardware advisor, the Lab), which needs owner
+   sign-off per new action. Doctor rules D030–D034 come after.
 2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
-3. **Finish the app's design review.** Retake two 375-px screenshots (Checkup and
-   Sessions #4) at 2x into `.impeccable/review/`, include the new Games screen
-   and Frame Story panel, then write `DESIGN.md` with the impeccable documenter.
+3. **Finish the app's design review** for the new art-first design: take
+   fresh screenshots of every screen into `.impeccable/review/`, run the
+   finish reviewer, then write `DESIGN.md` with the impeccable documenter.
 4. **Record the "not fully offline" decision** (owner, 2026-11-16) in
    `docs/09-safety.md`, `docs/01-vision.md`, `PRODUCT.md` (it still says "Fully
    offline") and `docs/notes/decisions.md`.
@@ -104,12 +161,12 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-12-01)
+## Last session (2026-12-08)
 
-Finished M13's features: "Scan a file or folder" (app-side, Tauri dialog
-plugin, Tauri 2.13) and the game-time note. Earlier the same day: built M13's first cut: `verity-sys::wsc` (Security Center via
-`IWSCProductList`), `security.status`, `scan.start`, `scan.status`,
-`signatures.update` in the service, and the Security screen. Found that the
-laptop's antivirus is Bitdefender, so Defender is off and Defender scans are
-not offered here (the spec's "another antivirus" case). Checks pass; the
-service build with these methods is not installed yet (needs admin).
+Owner away, bypass permissions on, asked to finish the milestones that were
+behind. Built, in order: M2 Doctor, Phase 2 catalog actions, M10 Process
+Rules v1 and the M11 network meter with its screen. Stopped before anything
+`CLAUDE.md` says to ask about (reboots, new HKLM writes, new catalog actions).
+Every elevated check is still to run (Next, item 0). UI screens were built
+straight in code, without a Figma pass first. Branch `m4-m5-session-story`,
+not pushed.

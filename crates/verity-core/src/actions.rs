@@ -35,6 +35,21 @@ pub struct Throttle {
 /// `PROCESS_POWER_THROTTLING_EXECUTION_SPEED`.
 pub const EXECUTION_SPEED: u32 = 1;
 
+/// Priority classes (`SetPriorityClass`). Verity sets only the first four;
+/// High and Realtime are on the never-do list (docs/09-safety.md).
+pub const IDLE_PRIORITY: u32 = 0x40;
+pub const BELOW_NORMAL_PRIORITY: u32 = 0x4000;
+pub const NORMAL_PRIORITY: u32 = 0x20;
+pub const ABOVE_NORMAL_PRIORITY: u32 = 0x8000;
+
+/// The priority classes Verity may set.
+pub fn settable_priority(class: u32) -> bool {
+    matches!(
+        class,
+        IDLE_PRIORITY | BELOW_NORMAL_PRIORITY | NORMAL_PRIORITY | ABOVE_NORMAL_PRIORITY
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProcError {
     #[error("the process has exited")]
@@ -78,6 +93,15 @@ pub struct StartupItem {
     pub enabled: bool,
 }
 
+/// Physical memory, in bytes. Windows counts the standby cache inside
+/// `available`; free memory is `available - standby`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryLists {
+    pub total: u64,
+    pub available: u64,
+    pub standby: u64,
+}
+
 /// The Windows calls actions make. The service uses the process and power
 /// parts; the user agent uses the registry (current user only) and display parts.
 pub trait ActionSys: Send + Sync {
@@ -87,6 +111,13 @@ pub trait ActionSys: Send + Sync {
     fn default_cpu_sets(&self, p: ProcKey) -> Result<Vec<u32>, ProcError>;
     /// An empty list clears the process's default CPU sets.
     fn set_default_cpu_sets(&self, p: ProcKey, sets: &[u32]) -> Result<(), ProcError>;
+    /// The priority class (`GetPriorityClass`).
+    fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError>;
+    /// Refuses any class but the four [`settable_priority`] ones.
+    fn set_priority_class(&self, p: ProcKey, class: u32) -> Result<(), ProcError>;
+    /// Memory priority, `MEMORY_PRIORITY_VERY_LOW` (1) to `_NORMAL` (5).
+    fn memory_priority(&self, p: ProcKey) -> Result<u32, ProcError>;
+    fn set_memory_priority(&self, p: ProcKey, priority: u32) -> Result<(), ProcError>;
     /// CPU set ids of the efficiency cores: those with the lowest efficiency
     /// class. None when every core has the same class (not a hybrid CPU).
     fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError>;
@@ -112,6 +143,59 @@ pub trait ActionSys: Send + Sync {
     fn display_modes(&self, device: &str) -> Result<Vec<DisplayMode>, OsError>;
     /// Tests the mode first, then applies it and saves it for the user.
     fn set_display_hz(&self, device: &str, hz: u32) -> Result<(), OsError>;
+
+    /// Whether a service is running (or starting); None when it is not
+    /// installed. Callers pass only names from a compiled-in allowlist.
+    fn service_running(&self, name: &str) -> Result<Option<bool>, OsError>;
+    /// Stops or starts a service and waits until it gets there. Its start
+    /// type is never touched.
+    fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError>;
+
+    fn memory_lists(&self) -> Result<MemoryLists, OsError>;
+    /// Clears the standby list once. False when this Windows cannot.
+    fn purge_standby(&self) -> Result<bool, OsError>;
+
+    /// An exe's `CpuPriorityClass` under Image File Execution Options.
+    fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError>;
+    /// Sets or (None) removes it; the exe name must be a bare file name.
+    fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError>;
+
+    /// Values under `HKEY_LOCAL_MACHINE\<key>`. Only keys on verity-sys's
+    /// compiled-in allowlist are touched; any other key is refused.
+    fn machine_reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError>;
+    fn machine_reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError>;
+    fn machine_reg_delete(&self, key: &str, name: &str) -> Result<(), OsError>;
+
+    /// The policy-based QoS policy `name` in the persistent (`localhost`) store.
+    fn qos_policy(&self, name: &str) -> Result<Option<QosPolicy>, OsError>;
+    /// Creates the policy or, with None, removes it.
+    fn set_qos_policy(&self, name: &str, p: Option<&QosPolicy>) -> Result<(), OsError>;
+    /// The program blocked by Windows Firewall rules `<name> (in)` and
+    /// `<name> (out)`; None unless both exist.
+    fn fw_block(&self, name: &str) -> Result<Option<String>, OsError>;
+    /// Adds both block rules for `app` (a full path) or, with None, removes them.
+    fn set_fw_block(&self, name: &str, app: Option<&str>) -> Result<(), OsError>;
+    /// Full path of a running program with this file name, found without
+    /// opening any process. None when none is running.
+    fn exe_path(&self, exe: &str) -> Result<Option<String>, OsError>;
+}
+
+/// Delivery Optimization policy key (`net.do_background_limit`).
+pub const DO_POLICY_KEY: &str = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
+/// Where "Do not use NLA" lives (`net.qos_nla`, Microsoft KB 2733528).
+pub const TCPIP_QOS_KEY: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip\QoS";
+/// The only `HKEY_LOCAL_MACHINE` keys `machine_reg_*` may touch.
+pub const MACHINE_KEYS: [&str; 2] = [DO_POLICY_KEY, TCPIP_QOS_KEY];
+
+/// One QoS policy matching an app by its file name (outbound traffic only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QosPolicy {
+    /// File name like `app.exe`.
+    pub app: String,
+    /// DSCP value 0..=63 set on the app's outbound packets.
+    pub dscp: Option<u8>,
+    /// Upload limit in bits per second.
+    pub throttle_bps: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

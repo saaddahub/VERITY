@@ -20,7 +20,7 @@ use verity_core::telemetry::{
     CaptureGap, ProcessApi, ProcessEntry, SysEvent, STANDARD_OVERHEAD_BUDGET_PCT,
 };
 use verity_core::SystemInfoApi;
-use verity_session::library::never_a_game;
+use verity_session::library::{never_a_game, Source};
 use verity_session::machine::{Command, EndReason, GameRef, Input, Machine, ProcId};
 use verity_session::profile::{self, Profile};
 use verity_store::{NewGame, NewSession, Store};
@@ -37,8 +37,13 @@ pub const PROC_SESSION: &str = "VerityProc";
 const PROC_GUID: u128 = 0x7e5a_0001_6c3d_4b1e_9a40_56e1_0f2b_7c91;
 const SETTING_ENABLED: &str = "session_mode.enabled";
 /// A candidate must stay in front with 3D load this many seconds before Verity asks.
+/// How often the library is rescanned while no game runs.
+const RESCAN_EVERY: Duration = Duration::from_secs(10 * 60);
 const ASK_AFTER_S: u32 = 10;
 const ASK_GPU_PCT: f32 = 20.0;
+/// The candidate check (a GPU counter read and a database lookup) runs this
+/// often, not every tick: a non-game app in front must cost next to nothing.
+const ASK_EVERY_S: u32 = 5;
 const MAX_NOTICES: usize = 50;
 
 /// Session-scoped system changes (M3, `crate::actions::JournalActions`).
@@ -70,6 +75,8 @@ pub enum Msg {
     /// Processes with an active audio session, from the agent.
     Audio(Vec<u32>),
     LibraryChanged,
+    /// Process rules were added, changed, enabled or deleted.
+    RulesChanged(Option<oneshot::Sender<()>>),
     Answer {
         exe: String,
         answer: String,
@@ -186,7 +193,10 @@ struct Runner {
     foreground: Option<u32>,
     gpu: Option<PdhCounters>,
     ask_streak: (u32, u32),
+    /// Ticks since the last candidate check.
+    ask_tick: u32,
     asked: HashSet<String>,
+    rules: crate::rules::RuleEngine,
 }
 
 fn now_s() -> f64 {
@@ -215,6 +225,7 @@ pub fn start(
         .flatten()
         .is_none_or(|v| v != "0");
     let actions = Box::new(crate::actions::JournalActions::new(store.clone()));
+    let store_for_rules = store.clone();
     let runner = Runner {
         store,
         capturing,
@@ -234,7 +245,9 @@ pub fn start(
         foreground: None,
         gpu: None,
         ask_streak: (0, 0),
+        ask_tick: 0,
         asked: HashSet::new(),
+        rules: crate::rules::RuleEngine::new(store_for_rules),
     };
     let task = tokio::spawn(runner.run(rx));
     (Handle { tx, view }, task)
@@ -244,18 +257,13 @@ impl Runner {
     async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Msg>) {
         let proc_trace = self.start_process_watch();
         self.refresh_library();
-        let store = self.store.clone();
-        let tx = self.tx.clone();
-        // The library scan reads launcher files; keep it off the runner.
-        tokio::task::spawn_blocking(move || {
-            if let Err(e) = scan_library(&store) {
-                tracing::warn!("library scan failed: {e}");
-            }
-            let _ = tx.send(Msg::LibraryChanged);
-        });
+        self.spawn_scan();
 
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut rescan =
+            tokio::time::interval_at(tokio::time::Instant::now() + RESCAN_EVERY, RESCAN_EVERY);
+        rescan.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 msg = rx.recv() => {
@@ -267,10 +275,29 @@ impl Runner {
                     }
                 }
                 _ = tick.tick() => self.on_tick().await,
+                // Installs and uninstalls show up without a manual scan; never during a game.
+                _ = rescan.tick() => {
+                    if matches!(self.machine.status(), verity_session::machine::Status::Idle { .. }) {
+                        self.spawn_scan();
+                    }
+                }
             }
             self.publish();
         }
         drop(proc_trace);
+    }
+
+    /// Scans the library off the runner (it reads launcher files and folders),
+    /// then reloads it.
+    fn spawn_scan(&self) {
+        let store = self.store.clone();
+        let tx = self.tx.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(e) = scan_library(&store) {
+                tracing::warn!("library scan failed: {e}");
+            }
+            let _ = tx.send(Msg::LibraryChanged);
+        });
     }
 
     fn start_process_watch(&mut self) -> Option<Trace> {
@@ -405,6 +432,7 @@ impl Runner {
                 if self.watcher {
                     self.actions.on_new_process(pid, create_time);
                 }
+                self.rules.on_start(pid, create_time, &image);
                 let game = self.game_for(&image);
                 let proc = ProcId {
                     pid,
@@ -437,6 +465,16 @@ impl Runner {
                 // Commands run synchronously here, so by the time the ack is
                 // sent every session change has been reverted.
                 self.feed(input.clone()).await;
+                // Rule applications are session-scoped too (docs/12-process-rules.md).
+                match input {
+                    Input::ServiceStopping | Input::Panic => {
+                        self.rules.revert_all(false);
+                    }
+                    Input::Suspend => {
+                        self.rules.revert_all(true);
+                    }
+                    _ => {}
+                }
                 if matches!(input, Input::ServiceStopping) {
                     // Store what was recorded before the service goes away.
                     let finishers = std::mem::take(&mut self.finishers);
@@ -460,7 +498,17 @@ impl Runner {
                 self.on_foreground(pid).await
             }
             Msg::Audio(pids) => self.actions.audio(pids),
-            Msg::LibraryChanged => self.refresh_library(),
+            Msg::LibraryChanged => {
+                self.refresh_library();
+                self.rules.reload();
+            }
+            Msg::RulesChanged(ack) => {
+                self.rules.reload();
+                self.rules.sync();
+                if let Some(ack) = ack {
+                    let _ = ack.send(());
+                }
+            }
             Msg::Answer { exe, answer } => self.on_answer(&exe, &answer).await,
         }
     }
@@ -534,6 +582,7 @@ impl Runner {
 
     async fn on_tick(&mut self) {
         self.actions.tick();
+        self.rules.tick();
         if let Some(proc) = self.wanted.take() {
             if self.running.is_none() && self.session_proc() == Some(proc) {
                 self.start_capture(proc);
@@ -565,6 +614,10 @@ impl Runner {
             self.machine.status(),
             verity_session::machine::Status::Idle { .. }
         ) {
+            return;
+        }
+        self.ask_tick = (self.ask_tick + 1) % ASK_EVERY_S;
+        if self.ask_tick != 0 {
             return;
         }
         let Some((_, image)) = self.procs.get(&fg).cloned() else {
@@ -599,7 +652,7 @@ impl Runner {
         } else {
             self.ask_streak.1 = 0;
         }
-        if self.ask_streak.1 >= ASK_AFTER_S {
+        if self.ask_streak.1 * ASK_EVERY_S >= ASK_AFTER_S {
             self.asked.insert(key);
             self.notice("ask_game", format!("Is {exe} a game?"), None, Some(exe));
         }
@@ -892,8 +945,9 @@ fn scan_library(store: &Mutex<Store>) -> Result<(), String> {
             launcher_id: l.as_deref(),
         })
         .collect();
+    let sources = Source::SCANNED.map(Source::as_str);
     let r = lock(store)
-        .sync_games(&["steam", "epic", "gog", "xbox"], &new, &uninstalled)
+        .sync_games(&sources, &new, &uninstalled)
         .map_err(|e| e.to_string())?;
     tracing::info!(?r, "library scanned");
     Ok(())

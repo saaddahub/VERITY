@@ -10,21 +10,34 @@ use verity_core::actions::{
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
 
 /// Session actions in the order a session applies them.
-pub const SESSION_ORDER: [&str; 3] = [
+pub const SESSION_ORDER: [&str; 6] = [
     "power.session_overlay",
+    "services.session_pause",
+    "memory.standby_purge",
+    "net.do_background_limit",
     "sched.background_ecoqos",
     "sched.background_cpusets",
 ];
 
-pub fn all() -> [&'static dyn Action; 7] {
+pub fn all() -> [&'static dyn Action; 17] {
     [
         &PowerOverlay,
+        &ServicePause,
+        &StandbyPurge,
         &EcoQos,
         &CpuSets,
         &GpuPreference,
         &MaxRefresh,
         &GameMode,
+        &DxGlobal,
         &StartupDisable,
+        &IfeoPriority,
+        &crate::rules::RuleApply,
+        &crate::net::AppDscp,
+        &crate::net::AppUploadLimit,
+        &crate::net::AppBlock,
+        &crate::net::DoBackgroundLimit,
+        &crate::net::QosNla,
     ]
 }
 
@@ -32,7 +45,7 @@ pub fn find(id: &str) -> Option<&'static dyn Action> {
     all().into_iter().find(|a| a.info().id == id)
 }
 
-fn na(why: impl Into<String>) -> ActionError {
+pub(crate) fn na(why: impl Into<String>) -> ActionError {
     ActionError::NotApplicable(why.into())
 }
 
@@ -40,7 +53,8 @@ fn na(why: impl Into<String>) -> ActionError {
 
 pub const BEST_PERFORMANCE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
 
-fn overlay_name(g: &str) -> String {
+/// The Windows name of a power mode overlay GUID.
+pub fn overlay_name(g: &str) -> String {
     match g {
         BEST_PERFORMANCE => "Best performance".into(),
         "00000000-0000-0000-0000-000000000000" => "Balanced".into(),
@@ -128,6 +142,165 @@ fn deferred() -> ActionError {
     )
 }
 
+/* ---------------- services.session_pause ---------------- */
+
+/// The only services Verity may stop (docs/05-actions.md, allowlist v1).
+pub const PAUSABLE_SERVICES: [&str; 1] = ["WSearch"];
+
+pub struct ServicePause;
+
+static SERVICE_PAUSE: ActionInfo = ActionInfo {
+    id: "services.session_pause",
+    title: "Pause Windows Search indexing while you play",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Stops the Windows Search indexer for the session and starts it again afterwards. Its startup setting is never changed.",
+    why: "Indexing reads the disk and uses the CPU in bursts, which can show up as stutter.",
+    downside: "Search in Start and File Explorer may miss files changed during the session until the indexer catches up.",
+    undo: "The indexer starts again when the game closes.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct ServicesSnap {
+    /// Allowlisted services that were running before the session.
+    running: Vec<String>,
+}
+
+fn running_services(sys: &dyn ActionSys) -> Result<Vec<String>, ActionError> {
+    let mut out = Vec::new();
+    for name in PAUSABLE_SERVICES {
+        if sys.service_running(name)? == Some(true) {
+            out.push(name.to_string());
+        }
+    }
+    Ok(out)
+}
+
+impl Action for ServicePause {
+    fn info(&self) -> &'static ActionInfo {
+        &SERVICE_PAUSE
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let running = running_services(sys)?;
+        if running.is_empty() {
+            return Err(na("Windows Search indexing is not running"));
+        }
+        Ok(format!(
+            "Stop service {} for the session (start type unchanged)",
+            running.join(", ")
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(ServicesSnap {
+            running: running_services(sys)?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        for name in running_services(sys)? {
+            sys.set_service_running(&name, false)?;
+        }
+        Ok(())
+    }
+    fn applied(&self, sys: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        for name in PAUSABLE_SERVICES {
+            if sys.service_running(name)? == Some(true) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: ServicesSnap = snapshot_of(snap)?;
+        for name in s.running {
+            // Only allowlisted names, whatever the stored snapshot says.
+            if PAUSABLE_SERVICES.contains(&name.as_str()) {
+                sys.set_service_running(&name, true)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/* ---------------- memory.standby_purge ---------------- */
+
+/// Gate: free memory (available minus standby) under this share of RAM...
+const PURGE_FREE_BELOW: f64 = 0.15;
+/// ...while the standby cache holds more than this share.
+const PURGE_STANDBY_ABOVE: f64 = 0.25;
+
+pub struct StandbyPurge;
+
+static STANDBY_PURGE: ActionInfo = ActionInfo {
+    id: "memory.standby_purge",
+    title: "Clear the standby memory cache once at game start, when memory is short",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "When a game starts and free memory is low because the standby cache holds most of it, clears that cache once.",
+    why: "Gives the game free memory straight away instead of waiting for Windows to repurpose cached pages.",
+    downside: "Files and apps you used earlier load from disk again the first time, so the next minutes can be slower.",
+    undo: "Nothing to put back: Windows refills the cache as files are read.",
+};
+
+fn gb(b: u64) -> f64 {
+    b as f64 / f64::from(1u32 << 30)
+}
+
+impl Action for StandbyPurge {
+    fn info(&self) -> &'static ActionInfo {
+        &STANDBY_PURGE
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let m = sys.memory_lists()?;
+        if m.total == 0 {
+            return Err(na("Windows reported no memory size"));
+        }
+        // Windows counts the standby cache inside available memory.
+        let free = m.available.saturating_sub(m.standby);
+        let (free_share, standby_share) = (
+            free as f64 / m.total as f64,
+            m.standby as f64 / m.total as f64,
+        );
+        if free_share >= PURGE_FREE_BELOW || standby_share <= PURGE_STANDBY_ABOVE {
+            return Err(na(format!(
+                "memory is not short: {:.0}% free and {:.0}% standby cache (clears only below {:.0}% free with over {:.0}% standby)",
+                100.0 * free_share,
+                100.0 * standby_share,
+                100.0 * PURGE_FREE_BELOW,
+                100.0 * PURGE_STANDBY_ABOVE
+            )));
+        }
+        Ok(format!(
+            "Clear the standby cache once: {:.1} GB of {:.1} GB (free now {:.1} GB); nothing to put back",
+            gb(m.standby),
+            gb(m.total),
+            gb(free)
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        // For the record only: a cleared cache has nothing to restore.
+        Ok(json!(sys.memory_lists()?))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        if !sys.purge_standby()? {
+            return Err(na("this version of Windows cannot clear the standby cache"));
+        }
+        Ok(())
+    }
+    fn applied(&self, _: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        // One-shot: it stays done, and there is no value anyone could drift.
+        Ok(true)
+    }
+    fn revert(&self, _: &dyn ActionSys, _: &Value, _: &Value) -> Result<(), ActionError> {
+        Ok(())
+    }
+}
+
 /* ---------------- process-targeted: shared ---------------- */
 
 /// A process, by identity. A client may send only the pid; `prepare` fills
@@ -142,7 +315,7 @@ pub struct ProcParams {
 }
 
 impl ProcParams {
-    fn key(&self) -> ProcKey {
+    pub(crate) fn key(&self) -> ProcKey {
         ProcKey {
             pid: self.pid,
             created: self.created,
@@ -174,6 +347,34 @@ fn prepare_proc(sys: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
     Ok(json!(p))
 }
 
+/// Checks a process-targeted request from a client, at the trust boundary.
+/// The identity and name always come from Windows, never from the request,
+/// and anti-cheat software and games (`game_exes`, file names) are refused:
+/// Verity never changes either (docs/09-safety.md, "Hands off the game").
+/// A request without a pid is not process-targeted and passes unchanged.
+pub fn verify_client_target(
+    sys: &dyn ActionSys,
+    v: Value,
+    game_exes: &[String],
+) -> Result<Value, ActionError> {
+    if v.get("pid").is_none() {
+        return Ok(v);
+    }
+    let mut p: ProcParams = params(&v)?;
+    p.name.clear();
+    let p: ProcParams = params(&prepare_proc(sys, json!(p))?)?;
+    if crate::exclude::ANTI_CHEAT
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(&p.name))
+    {
+        return Err(na("Verity never changes anti-cheat software"));
+    }
+    if game_exes.iter().any(|g| g.eq_ignore_ascii_case(&p.name)) {
+        return Err(na("Verity never changes a game's process"));
+    }
+    Ok(json!(p))
+}
+
 /* ---------------- sched.background_ecoqos ---------------- */
 
 pub struct EcoQos;
@@ -192,7 +393,7 @@ static ECOQOS: ActionInfo = ActionInfo {
     undo: "Each app is put back when the game closes, unless it changed the setting itself.",
 };
 
-fn eco_on(t: Throttle) -> bool {
+pub(crate) fn eco_on(t: Throttle) -> bool {
     t.control & EXECUTION_SPEED != 0 && t.state & EXECUTION_SPEED != 0
 }
 
@@ -261,7 +462,7 @@ struct SetsSnap {
     sets: Vec<u32>,
 }
 
-fn sorted(mut v: Vec<u32>) -> Vec<u32> {
+pub(crate) fn sorted(mut v: Vec<u32>) -> Vec<u32> {
     v.sort_unstable();
     v
 }
@@ -602,6 +803,166 @@ impl Action for GameMode {
     }
 }
 
+/* ---------------- dx.global_settings ---------------- */
+
+/// Read by Windows' `directxdatabasehelper.dll` (all three tokens) and
+/// `dxgi.dll` (the swap-effect one); verified on build 26200.
+const DX_GLOBAL: &str = "DirectXUserGlobalSettings";
+/// Settings > Display > Graphics: "Optimizations for windowed games" and
+/// "Variable refresh rate".
+const DX_TOKENS: [&str; 2] = ["SwapEffectUpgradeEnable", "VRROptimizeEnable"];
+
+pub struct DxGlobal;
+
+static DX_GLOBAL_INFO: ActionInfo = ActionInfo {
+    id: "dx.global_settings",
+    title: "Optimizations for windowed games and variable refresh rate",
+    scope: Scope::Persistent,
+    executor: Executor::Agent,
+    risk: Risk::Low,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Turns on Optimizations for windowed games and Variable refresh rate, the same as Settings > Display > Graphics.",
+    why: "Windowed and borderless games present the way full-screen ones do: lower latency, and VRR where the display supports it.",
+    downside: "A few older games show flicker or capture problems with it on.",
+    undo: "Verity can put the previous setting back at any time.",
+};
+
+fn dx_on(cur: Option<&str>) -> bool {
+    DX_TOKENS.iter().all(|t| token(cur, t) == Some("1"))
+}
+
+fn dx_new(cur: Option<&str>) -> String {
+    DX_TOKENS
+        .iter()
+        .fold(cur.map(str::to_string), |acc, t| {
+            Some(set_token(acc.as_deref(), t, "1"))
+        })
+        .unwrap_or_default()
+}
+
+impl Action for DxGlobal {
+    fn info(&self) -> &'static ActionInfo {
+        &DX_GLOBAL_INFO
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let cur = reg_str(sys, GPU_KEY, DX_GLOBAL)?;
+        if dx_on(cur.as_deref()) {
+            return Err(na("both settings are already on"));
+        }
+        Ok(format!(
+            "HKCU\\{GPU_KEY}: {DX_GLOBAL} = \"{}\" (was {})",
+            dx_new(cur.as_deref()),
+            cur.map_or("not set".into(), |c| format!("\"{c}\""))
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(StrSnap {
+            value: reg_str(sys, GPU_KEY, DX_GLOBAL)?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        let cur = reg_str(sys, GPU_KEY, DX_GLOBAL)?;
+        Ok(sys.reg_set(GPU_KEY, DX_GLOBAL, &RegValue::Str(dx_new(cur.as_deref())))?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        Ok(dx_on(reg_str(sys, GPU_KEY, DX_GLOBAL)?.as_deref()))
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: StrSnap = snapshot_of(snap)?;
+        match s.value {
+            Some(old) => sys.reg_set(GPU_KEY, DX_GLOBAL, &RegValue::Str(old))?,
+            None => sys.reg_delete(GPU_KEY, DX_GLOBAL)?,
+        }
+        Ok(())
+    }
+}
+
+/* ---------------- sched.game_priority_ifeo ---------------- */
+
+/// `CpuPriorityClass` for Above normal. **(verify)** with the admin test
+/// `ifeo_priority`, which starts a process and reads its priority class.
+pub const IFEO_ABOVE_NORMAL: u32 = 6;
+
+pub struct IfeoPriority;
+
+static IFEO_PRIORITY: ActionInfo = ActionInfo {
+    id: "sched.game_priority_ifeo",
+    title: "Start a game at Above normal priority",
+    scope: Scope::Persistent,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Asks Windows to start the game at Above normal CPU priority, through Image File Execution Options. Verity never opens the game's process.",
+    why: "When background work competes for the CPU, the game's threads are scheduled first.",
+    downside: "Background apps, voice chat included, get less CPU while the game is busy. Takes effect the next time the game starts. Never applied to games with anti-cheat.",
+    undo: "Verity can remove the setting at any time; it takes effect at the next launch.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct ExeName {
+    exe: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct IfeoSnap {
+    class: Option<u32>,
+}
+
+impl Action for IfeoPriority {
+    fn info(&self) -> &'static ActionInfo {
+        &IFEO_PRIORITY
+    }
+    fn prepare(&self, _: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
+        let p: ExeName = params(&v)?;
+        // The Windows layer checks the name strictly; this is the plain-words error.
+        if p.exe.contains(['\\', '/', ':', '\0']) || !p.exe.to_ascii_lowercase().ends_with(".exe") {
+            return Err(ActionError::Params(
+                "exe must be a file name like game.exe".into(),
+            ));
+        }
+        Ok(json!(p))
+    }
+    fn plan(&self, sys: &dyn ActionSys, v: &Value) -> Result<String, ActionError> {
+        let p: ExeName = params(v)?;
+        let cur = sys.ifeo_priority(&p.exe)?;
+        if cur == Some(IFEO_ABOVE_NORMAL) {
+            return Err(na("already starts at Above normal priority"));
+        }
+        if let Some(c) = cur {
+            // Someone else chose a priority; Verity does not overrule it.
+            return Err(na(format!(
+                "a priority is already set for {} (class {c})",
+                p.exe
+            )));
+        }
+        Ok(format!(
+            "HKLM\\...\\Image File Execution Options\\{}\\PerfOptions: CpuPriorityClass = {IFEO_ABOVE_NORMAL} (Above normal; was not set)",
+            p.exe
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, v: &Value) -> Result<Value, ActionError> {
+        let p: ExeName = params(v)?;
+        Ok(json!(IfeoSnap {
+            class: sys.ifeo_priority(&p.exe)?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, v: &Value) -> Result<(), ActionError> {
+        let p: ExeName = params(v)?;
+        Ok(sys.set_ifeo_priority(&p.exe, Some(IFEO_ABOVE_NORMAL))?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
+        let p: ExeName = params(v)?;
+        Ok(sys.ifeo_priority(&p.exe)? == Some(IFEO_ABOVE_NORMAL))
+    }
+    fn revert(&self, sys: &dyn ActionSys, v: &Value, snap: &Value) -> Result<(), ActionError> {
+        let p: ExeName = params(v)?;
+        let s: IfeoSnap = snapshot_of(snap)?;
+        Ok(sys.set_ifeo_priority(&p.exe, s.class)?)
+    }
+}
+
 /* ---------------- startup.disable_item ---------------- */
 
 const APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
@@ -730,6 +1091,28 @@ mod tests {
     use crate::fake::{FakeSys, MemJournal};
     use crate::{Engine, RevertOutcome};
     use verity_core::actions::{DisplayMode, JournalStore, StartupItem};
+
+    #[test]
+    fn client_targets_get_their_name_from_windows_and_spare_games() {
+        let sys = FakeSys::default();
+        let key = |pid| ProcKey { pid, created: 7 };
+        sys.add_proc(key(10), 1, "vgc.exe");
+        sys.add_proc(key(11), 1, "VALORANT-Win64-Shipping.exe");
+        sys.add_proc(key(12), 1, "notepad.exe");
+        let games = vec!["valorant-win64-shipping.exe".to_string()];
+        // A lying name does not get anti-cheat past the check.
+        let lie = json!({"pid": 10, "created": 7, "name": "notepad.exe"});
+        assert!(verify_client_target(&sys, lie, &games).is_err());
+        assert!(verify_client_target(&sys, json!({"pid": 11}), &games).is_err());
+        let ok = verify_client_target(&sys, json!({"pid": 12, "name": "x"}), &games).unwrap();
+        assert_eq!(ok["name"], "notepad.exe");
+        assert_eq!(ok["created"], 7);
+        // Not process-targeted: unchanged.
+        assert_eq!(
+            verify_client_target(&sys, json!({"x": 1}), &games).unwrap(),
+            json!({"x": 1})
+        );
+    }
 
     /// Apply, verify, revert, compare, then the same with drift.
     fn round_trip(
@@ -1000,6 +1383,125 @@ mod tests {
         assert!(a
             .prepare(&sys, json!({"name": "a\\b", "place": "run"}))
             .is_err());
+    }
+
+    #[test]
+    fn dx_global_keeps_auto_hdr_and_round_trips() {
+        let sys = FakeSys::default();
+        let before = "AutoHDREnable=1;SwapEffectUpgradeEnable=0;";
+        sys.put_reg(GPU_KEY, DX_GLOBAL, RegValue::Str(before.into()));
+        round_trip(
+            &sys,
+            "dx.global_settings",
+            json!({}),
+            |s| {
+                s.put_reg(
+                    GPU_KEY,
+                    DX_GLOBAL,
+                    RegValue::Str("SwapEffectUpgradeEnable=0;".into()),
+                )
+            },
+            |s| s.reg(GPU_KEY, DX_GLOBAL) == Some(RegValue::Str(before.into())),
+        );
+        assert_eq!(
+            dx_new(Some(before)),
+            "AutoHDREnable=1;SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;"
+        );
+        // Not set at all: written, then removed again on undo.
+        let sys = FakeSys::default();
+        round_trip(
+            &sys,
+            "dx.global_settings",
+            json!({}),
+            |s| s.put_reg(GPU_KEY, DX_GLOBAL, RegValue::Str(String::new())),
+            |s| s.reg(GPU_KEY, DX_GLOBAL).is_none(),
+        );
+    }
+
+    #[test]
+    fn service_pause_round_trip_and_allowlist() {
+        let sys = FakeSys::default();
+        sys.set_service("WSearch", true);
+        round_trip(
+            &sys,
+            "services.session_pause",
+            json!({}),
+            |s| s.set_service("WSearch", true),
+            |s| s.service_running("WSearch").unwrap() == Some(true),
+        );
+        // Not running or not installed: nothing to do.
+        let a = find("services.session_pause").unwrap();
+        sys.set_service("WSearch", false);
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        assert!(matches!(
+            a.plan(&FakeSys::default(), &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        // A tampered snapshot cannot start anything off the allowlist.
+        sys.set_service("Other", false);
+        a.revert(&sys, &json!({}), &json!({"running": ["Other"]}))
+            .unwrap();
+        assert_eq!(sys.service_running("Other").unwrap(), Some(false));
+    }
+
+    #[test]
+    fn standby_purge_only_when_free_memory_is_short() {
+        const G: u64 = 1 << 30;
+        let sys = FakeSys::default();
+        let a = find("memory.standby_purge").unwrap();
+        // 16 GB, 6 GB available of which 5 GB standby: 1 GB free (6%), 31% standby.
+        sys.set_memory(16 * G, 6 * G, 5 * G);
+        let plan = a.plan(&sys, &json!({})).unwrap();
+        assert!(plan.contains("5.0 GB"), "{plan}");
+        assert_eq!(sys.purges(), 0, "plan changes nothing");
+        let j = MemJournal::default();
+        let e = Engine {
+            sys: &sys,
+            journal: &j,
+        };
+        let row = e.apply(a, json!({}), "t", "").unwrap();
+        assert_eq!(sys.purges(), 1);
+        assert_eq!(
+            e.revert(&j.journal_get(row).unwrap().unwrap()),
+            RevertOutcome::Reverted
+        );
+        assert_eq!(sys.purges(), 1, "nothing to put back");
+        // Plenty free, or little standby: left alone.
+        sys.set_memory(16 * G, 8 * G, 5 * G);
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        sys.set_memory(16 * G, 3 * G, 2 * G);
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+    }
+
+    #[test]
+    fn ifeo_priority_round_trip_and_leaves_others_alone() {
+        let sys = FakeSys::default();
+        round_trip(
+            &sys,
+            "sched.game_priority_ifeo",
+            json!({"exe": "game.exe"}),
+            |s| s.set_ifeo_priority("game.exe", Some(2)).unwrap(),
+            |s| s.ifeo("game.exe").is_none(),
+        );
+        let a = find("sched.game_priority_ifeo").unwrap();
+        // A priority someone else set is not overruled.
+        sys.set_ifeo_priority("other.exe", Some(3)).unwrap();
+        assert!(matches!(
+            a.plan(&sys, &json!({"exe": "other.exe"})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        for bad in [r"C:\g\game.exe", "../game.exe", "game.dll"] {
+            assert!(a.prepare(&sys, json!({"exe": bad})).is_err(), "{bad}");
+        }
     }
 
     #[test]

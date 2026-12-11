@@ -189,9 +189,88 @@ pub fn drives() -> Result<Vec<Drive>, OsError> {
     Ok(out)
 }
 
+/// Whether the drive behind `root` (`C:\`) is a spinning disk: Windows'
+/// seek-penalty property. None when the drive does not report it (some USB
+/// bridges and virtual disks). Opens the volume for no access, so it needs
+/// no admin rights. The service calls it only with drive roots it listed itself.
+pub fn seek_penalty(root: &str) -> Result<Option<bool>, OsError> {
+    use windows::Win32::System::Ioctl::{
+        PropertyStandardQuery, StorageDeviceSeekPenaltyProperty, DEVICE_SEEK_PENALTY_DESCRIPTOR,
+        IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_PROPERTY_QUERY,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
+
+    let letter = root
+        .chars()
+        .next()
+        .filter(|c| c.is_ascii_alphabetic() && root.get(1..2) == Some(":"))
+        .ok_or(OsError {
+            api: "seek_penalty",
+            code: 0x57, // ERROR_INVALID_PARAMETER
+        })?;
+    let w = wide(format!(r"\\.\{letter}:"));
+    // SAFETY: `w` is NUL-terminated; zero access asks only for device metadata.
+    let h = unsafe {
+        CreateFileW(
+            PCWSTR(w.as_ptr()),
+            0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            Default::default(),
+            None,
+        )
+    }
+    .map_err(|e| OsError {
+        api: "CreateFileW",
+        code: (e.code().0 & 0xFFFF) as u32,
+    })?;
+    let h = Handle(h);
+    let query = STORAGE_PROPERTY_QUERY {
+        PropertyId: StorageDeviceSeekPenaltyProperty,
+        QueryType: PropertyStandardQuery,
+        ..Default::default()
+    };
+    let mut out = DEVICE_SEEK_PENALTY_DESCRIPTOR::default();
+    let mut got = 0u32;
+    // SAFETY: input and output point at live, correctly sized locals.
+    let r = unsafe {
+        DeviceIoControl(
+            h.0,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            Some(std::ptr::from_ref(&query).cast()),
+            size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+            Some(std::ptr::from_mut(&mut out).cast()),
+            size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() as u32,
+            Some(&mut got),
+            None,
+        )
+    };
+    match r {
+        Ok(()) if got as usize >= size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>() => {
+            Ok(Some(out.IncursSeekPenalty))
+        }
+        Ok(()) => Ok(None),
+        // ERROR_NOT_SUPPORTED / ERROR_INVALID_FUNCTION: the drive does not say.
+        Err(e) if matches!(e.code().0 & 0xFFFF, 0x32 | 0x1) => Ok(None),
+        Err(e) => Err(OsError {
+            api: "DeviceIoControl",
+            code: (e.code().0 & 0xFFFF) as u32,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_drive_reports_its_seek_penalty() {
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        // The dev laptop has an NVMe SSD; a CI runner may not say at all.
+        assert_ne!(seek_penalty(&format!("{drive}\\")).unwrap(), Some(true));
+        assert!(seek_penalty("nope").is_err());
+    }
 
     #[test]
     fn lists_a_real_directory() {

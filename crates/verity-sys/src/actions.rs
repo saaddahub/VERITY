@@ -2,18 +2,19 @@
 //! (docs/05-actions.md). Processes are always opened by identity (pid plus
 //! creation time) and only with the rights each change needs.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use verity_core::actions::{
-    ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, RegValue, StartupItem, StartupPlace,
-    Throttle,
+    settable_priority, ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, QosPolicy, RegValue,
+    StartupItem, StartupPlace, Throttle, MACHINE_KEYS,
 };
 use verity_core::OsError;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER,
-    ERROR_INVALID_PARAMETER, FILETIME, HANDLE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, FILETIME,
+    HANDLE,
 };
 use windows::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, CDS_TEST,
@@ -25,19 +26,17 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegEnumValueW, RegOpenKeyExW,
-    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_BINARY,
-    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ,
+    KEY_SET_VALUE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::SystemInformation::{
-    CpuSetInformation, GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION,
-};
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, GetProcessDefaultCpuSets, GetProcessInformation, GetProcessTimes,
-    OpenProcess, ProcessPowerThrottling, SetProcessDefaultCpuSets, SetProcessInformation,
-    PROCESS_ACCESS_RIGHTS, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
-    PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION,
-    PROCESS_SET_LIMITED_INFORMATION,
+    GetCurrentProcess, GetExitCodeProcess, GetPriorityClass, GetProcessDefaultCpuSets,
+    GetProcessInformation, GetProcessTimes, OpenProcess, ProcessMemoryPriority,
+    ProcessPowerThrottling, SetPriorityClass, SetProcessDefaultCpuSets, SetProcessInformation,
+    MEMORY_PRIORITY, MEMORY_PRIORITY_INFORMATION, PROCESS_ACCESS_RIGHTS, PROCESS_CREATION_FLAGS,
+    PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_STATE,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SET_LIMITED_INFORMATION,
 };
 
 use crate::system::{devmode, display_device, power};
@@ -70,6 +69,28 @@ fn created(h: HANDLE) -> Result<u64, OsError> {
     unsafe { GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) }
         .map_err(hresult("GetProcessTimes"))?;
     Ok(filetime(c))
+}
+
+/// Every process's start time, keyed by pid, without opening any process.
+/// Empty (every start time unknown, so nothing is touched) when the snapshot
+/// is unavailable or disagrees with this process's own start time.
+fn start_times() -> HashMap<u32, u64> {
+    let times = match crate::undocumented::process_start_times() {
+        Ok(Some(t)) => t,
+        Ok(None) => return HashMap::new(),
+        Err(e) => {
+            tracing::warn!("process snapshot unavailable: {e}");
+            return HashMap::new();
+        }
+    };
+    // SAFETY: the pseudo-handle for the current process is always valid.
+    let own = created(unsafe { GetCurrentProcess() });
+    let map: HashMap<u32, u64> = times.into_iter().collect();
+    if own.ok() != map.get(&std::process::id()).copied() {
+        tracing::warn!("process snapshot start times failed the self-check; not used");
+        return HashMap::new();
+    }
+    map
 }
 
 /// Opens a process with `access` (plus limited query, to check identity).
@@ -138,18 +159,14 @@ impl Drop for Key {
 
 /// None when the key does not exist.
 fn open_key(path: &str) -> Result<Option<Key>, OsError> {
+    open_key_in(HKEY_CURRENT_USER, path)
+}
+
+fn open_key_in(root: HKEY, path: &str) -> Result<Option<Key>, OsError> {
     let w = wide(path);
     let mut k = HKEY::default();
     // SAFETY: `w` is NUL-terminated; `k` is an out-parameter owned by `Key`.
-    let e = unsafe {
-        RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(w.as_ptr()),
-            None,
-            KEY_READ,
-            &mut k,
-        )
-    };
+    let e = unsafe { RegOpenKeyExW(root, PCWSTR(w.as_ptr()), None, KEY_READ, &mut k) };
     if e == ERROR_FILE_NOT_FOUND {
         return Ok(None);
     }
@@ -204,6 +221,62 @@ fn read_value(key: &Key, name: &str) -> Result<Option<RegValue>, OsError> {
         }
         _ => RegValue::Binary(buf),
     }))
+}
+
+/// `machine_reg_*` touches only the keys in [`MACHINE_KEYS`] (CLAUDE.md:
+/// registry paths are constants, never client input).
+fn allowed_machine_key(key: &str) -> Result<(), OsError> {
+    if MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(key)) {
+        Ok(())
+    } else {
+        Err(OsError {
+            api: "machine registry allowlist",
+            code: ERROR_ACCESS_DENIED.0,
+        })
+    }
+}
+
+fn set_value(root: HKEY, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
+    let w = wide(key);
+    let mut k = HKEY::default();
+    // SAFETY: `w` is NUL-terminated; `k` is owned by `Key` below.
+    check("RegCreateKeyExW", unsafe {
+        RegCreateKeyExW(
+            root,
+            PCWSTR(w.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut k,
+            None,
+        )
+    })?;
+    let k = Key(k);
+    let (ty, data): (REG_VALUE_TYPE, Vec<u8>) = match v {
+        RegValue::Dword(d) => (REG_DWORD, d.to_le_bytes().to_vec()),
+        RegValue::Str(s) => (
+            REG_SZ,
+            wide(s).iter().flat_map(|u| u.to_le_bytes()).collect(),
+        ),
+        RegValue::Binary(b) => (REG_BINARY, b.clone()),
+    };
+    let n = wide(name);
+    // SAFETY: `n` is NUL-terminated and `data` is a live byte slice.
+    check("RegSetValueExW", unsafe {
+        RegSetValueExW(k.0, PCWSTR(n.as_ptr()), None, ty, Some(&data))
+    })
+}
+
+fn delete_value(root: HKEY, key: &str, name: &str) -> Result<(), OsError> {
+    let (k, n) = (wide(key), wide(name));
+    // SAFETY: both strings are NUL-terminated.
+    let e = unsafe { RegDeleteKeyValueW(root, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr())) };
+    if e == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
+    check("RegDeleteKeyValueW", e)
 }
 
 fn value_names(key: &Key) -> Result<Vec<String>, OsError> {
@@ -264,7 +337,10 @@ fn current_devmode(device: &str) -> Result<windows::Win32::Graphics::Gdi::DEVMOD
 }
 
 impl ActionSys for WinActionSys {
+    /// Opens no process: names come from a Toolhelp snapshot and start times
+    /// from [`start_times`], so listing never touches a game or anti-cheat.
     fn processes(&self) -> Result<Vec<ProcInfo>, OsError> {
+        let starts = start_times();
         // SAFETY: no preconditions; the handle is closed below.
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
             .map_err(hresult("CreateToolhelp32Snapshot"))?;
@@ -281,12 +357,7 @@ impl ActionSys for WinActionSys {
             // SAFETY: plain call with an out-parameter. Failure leaves 0, which
             // means "system", so the process is never touched.
             let _ = unsafe { ProcessIdToSessionId(pid, &mut session) };
-            // Creation time needs a limited-query handle; 0 when Windows refuses.
-            // SAFETY: plain call; the handle is closed by `Proc`.
-            let created = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-                .ok()
-                .and_then(|h| created(Proc(h).0).ok())
-                .unwrap_or(0);
+            let created = starts.get(&pid).copied().unwrap_or(0);
             out.push(ProcInfo {
                 key: ProcKey { pid, created },
                 parent: entry.th32ParentProcessID,
@@ -371,52 +442,66 @@ impl ActionSys for WinActionSys {
         }
     }
 
-    fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError> {
-        let mut len = 0u32;
-        // SAFETY: size query; fails with ERROR_INSUFFICIENT_BUFFER.
-        let ok = unsafe { GetSystemCpuSetInformation(None, 0, &mut len, None, None) }.as_bool();
-        if !ok {
-            let e = windows::core::Error::from_win32();
-            if e.code() != ERROR_INSUFFICIENT_BUFFER.to_hresult() {
-                return Err(hresult("GetSystemCpuSetInformation")(e));
-            }
+    fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError> {
+        let proc = open(p, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        // SAFETY: live handle with query rights.
+        match unsafe { GetPriorityClass(proc.0) } {
+            0 => Err(ProcError::Os(last_error("GetPriorityClass"))),
+            c => Ok(c),
         }
-        // u64 storage keeps the entries 8-byte aligned.
-        let mut buf = vec![0u64; (len as usize).div_ceil(8)];
-        // SAFETY: `buf` holds at least `len` bytes.
-        if !unsafe {
-            GetSystemCpuSetInformation(
-                Some(buf.as_mut_ptr().cast::<SYSTEM_CPU_SET_INFORMATION>()),
-                len,
-                &mut len,
-                None,
-                None,
+    }
+
+    fn set_priority_class(&self, p: ProcKey, class: u32) -> Result<(), ProcError> {
+        if !settable_priority(class) {
+            return Err(ProcError::Os(OsError {
+                api: "SetPriorityClass",
+                code: ERROR_INVALID_PARAMETER.0,
+            }));
+        }
+        let proc = open(p, PROCESS_SET_INFORMATION)?;
+        // SAFETY: live handle with set rights; `class` is one of four constants.
+        unsafe { SetPriorityClass(proc.0, PROCESS_CREATION_FLAGS(class)) }
+            .map_err(set_err("SetPriorityClass"))
+    }
+
+    fn memory_priority(&self, p: ProcKey) -> Result<u32, ProcError> {
+        let proc = open(p, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        let mut m = MEMORY_PRIORITY_INFORMATION::default();
+        // SAFETY: `m` is a correctly sized out-buffer.
+        unsafe {
+            GetProcessInformation(
+                proc.0,
+                ProcessMemoryPriority,
+                &mut m as *mut _ as *mut _,
+                std::mem::size_of_val(&m) as u32,
             )
         }
-        .as_bool()
-        {
-            return Err(last_error("GetSystemCpuSetInformation"));
+        .map_err(set_err("GetProcessInformation"))?;
+        Ok(m.MemoryPriority.0)
+    }
+
+    fn set_memory_priority(&self, p: ProcKey, priority: u32) -> Result<(), ProcError> {
+        let proc = open(p, PROCESS_SET_INFORMATION)?;
+        let m = MEMORY_PRIORITY_INFORMATION {
+            MemoryPriority: MEMORY_PRIORITY(priority),
+        };
+        // SAFETY: `m` is a correctly sized in-buffer.
+        unsafe {
+            SetProcessInformation(
+                proc.0,
+                ProcessMemoryPriority,
+                &m as *const _ as *const _,
+                std::mem::size_of_val(&m) as u32,
+            )
         }
-        let bytes = buf.as_ptr().cast::<u8>();
-        let mut sets: Vec<(u8, u32)> = Vec::new();
-        let mut off = 0usize;
-        while off + std::mem::size_of::<SYSTEM_CPU_SET_INFORMATION>() <= len as usize {
-            // SAFETY: `off` stays inside the `len` bytes Windows filled; each
-            // entry starts 8-byte aligned and begins with its own size.
-            let info = unsafe { &*bytes.add(off).cast::<SYSTEM_CPU_SET_INFORMATION>() };
-            if info.Size == 0 {
-                break;
-            }
-            if info.Type == CpuSetInformation {
-                // SAFETY: `Type` says the union holds a CPU set.
-                let cs = unsafe { info.Anonymous.CpuSet };
-                sets.push((cs.EfficiencyClass, cs.Id));
-            }
-            off += info.Size as usize;
-        }
+        .map_err(set_err("SetProcessInformation"))
+    }
+
+    fn efficiency_cpu_sets(&self) -> Result<Option<Vec<u32>>, OsError> {
+        let sets = crate::topology::cpu_sets()?;
         let (Some(lo), Some(hi)) = (
-            sets.iter().map(|s| s.0).min(),
-            sets.iter().map(|s| s.0).max(),
+            sets.iter().map(|c| c.efficiency_class).min(),
+            sets.iter().map(|c| c.efficiency_class).max(),
         ) else {
             return Ok(None);
         };
@@ -424,7 +509,10 @@ impl ActionSys for WinActionSys {
             return Ok(None);
         }
         Ok(Some(
-            sets.iter().filter(|s| s.0 == lo).map(|s| s.1).collect(),
+            sets.iter()
+                .filter(|c| c.efficiency_class == lo)
+                .map(|c| c.set_id)
+                .collect(),
         ))
     }
 
@@ -461,48 +549,49 @@ impl ActionSys for WinActionSys {
     }
 
     fn reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
-        let w = wide(key);
-        let mut k = HKEY::default();
-        // SAFETY: `w` is NUL-terminated; `k` is owned by `Key` below.
-        check("RegCreateKeyExW", unsafe {
-            RegCreateKeyExW(
-                HKEY_CURRENT_USER,
-                PCWSTR(w.as_ptr()),
-                None,
-                PCWSTR::null(),
-                REG_OPTION_NON_VOLATILE,
-                KEY_SET_VALUE,
-                None,
-                &mut k,
-                None,
-            )
-        })?;
-        let k = Key(k);
-        let (ty, data): (REG_VALUE_TYPE, Vec<u8>) = match v {
-            RegValue::Dword(d) => (REG_DWORD, d.to_le_bytes().to_vec()),
-            RegValue::Str(s) => (
-                REG_SZ,
-                wide(s).iter().flat_map(|u| u.to_le_bytes()).collect(),
-            ),
-            RegValue::Binary(b) => (REG_BINARY, b.clone()),
-        };
-        let n = wide(name);
-        // SAFETY: `n` is NUL-terminated and `data` is a live byte slice.
-        check("RegSetValueExW", unsafe {
-            RegSetValueExW(k.0, PCWSTR(n.as_ptr()), None, ty, Some(&data))
-        })
+        set_value(HKEY_CURRENT_USER, key, name, v)
     }
 
     fn reg_delete(&self, key: &str, name: &str) -> Result<(), OsError> {
-        let (k, n) = (wide(key), wide(name));
-        // SAFETY: both strings are NUL-terminated.
-        let e = unsafe {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr()))
-        };
-        if e == ERROR_FILE_NOT_FOUND {
-            return Ok(());
+        delete_value(HKEY_CURRENT_USER, key, name)
+    }
+
+    fn machine_reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError> {
+        allowed_machine_key(key)?;
+        match open_key_in(HKEY_LOCAL_MACHINE, key)? {
+            Some(k) => read_value(&k, name),
+            None => Ok(None),
         }
-        check("RegDeleteKeyValueW", e)
+    }
+
+    fn machine_reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
+        allowed_machine_key(key)?;
+        set_value(HKEY_LOCAL_MACHINE, key, name, v)
+    }
+
+    fn machine_reg_delete(&self, key: &str, name: &str) -> Result<(), OsError> {
+        allowed_machine_key(key)?;
+        delete_value(HKEY_LOCAL_MACHINE, key, name)
+    }
+
+    fn qos_policy(&self, name: &str) -> Result<Option<QosPolicy>, OsError> {
+        crate::netctl::qos_policy(name)
+    }
+
+    fn set_qos_policy(&self, name: &str, p: Option<&QosPolicy>) -> Result<(), OsError> {
+        crate::netctl::set_qos_policy(name, p)
+    }
+
+    fn fw_block(&self, name: &str) -> Result<Option<String>, OsError> {
+        crate::netctl::fw_block(name)
+    }
+
+    fn set_fw_block(&self, name: &str, app: Option<&str>) -> Result<(), OsError> {
+        crate::netctl::set_fw_block(name, app)
+    }
+
+    fn exe_path(&self, exe: &str) -> Result<Option<String>, OsError> {
+        crate::netctl::exe_path(exe)
     }
 
     fn startup_items(&self) -> Result<Vec<StartupItem>, OsError> {
@@ -609,5 +698,50 @@ impl ActionSys for WinActionSys {
             }
         }
         Ok(())
+    }
+
+    fn service_running(&self, name: &str) -> Result<Option<bool>, OsError> {
+        crate::services::is_running(name)
+    }
+
+    fn set_service_running(&self, name: &str, run: bool) -> Result<(), OsError> {
+        crate::services::set_running(name, run)
+    }
+
+    fn memory_lists(&self) -> Result<verity_core::actions::MemoryLists, OsError> {
+        crate::memory::lists()
+    }
+
+    fn purge_standby(&self) -> Result<bool, OsError> {
+        crate::undocumented::purge_standby_list()
+    }
+
+    fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError> {
+        crate::ifeo::priority(exe)
+    }
+
+    fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError> {
+        crate::ifeo::set_priority(exe, class)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_start_times_pass_the_self_check() {
+        let starts = start_times();
+        assert!(
+            starts.contains_key(&std::process::id()),
+            "fell back: the snapshot disagreed with GetProcessTimes"
+        );
+        let me = WinActionSys
+            .processes()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.key.pid == std::process::id())
+            .unwrap();
+        assert_ne!(me.key.created, 0);
     }
 }

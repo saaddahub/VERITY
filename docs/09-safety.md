@@ -21,6 +21,8 @@ Never:
 - Inject or load any code into a game process; no hooks, no overlays inside the game
 - Install, load or bundle a kernel driver (this includes third-party sensor drivers such as WinRing0)
 - Enumerate a game's modules or threads by opening the process. Module information comes from kernel image-load events only.
+- Open any process just to list it or read its start time. Process lists come from snapshots that open no process (Toolhelp names, `SystemProcessInformation` start times), so listing never touches a game or anti-cheat. (Added 2026-12-01.)
+- Change a game or anti-cheat process on a client's request. `actions.apply` takes the target's name from Windows, never from the request, refuses anti-cheat and library games, and refuses single-app changes while a game session runs. (Added 2026-12-01.)
 - Suspend or debug a game process
 - Modify game files, configuration or launch options
 - Simulate input

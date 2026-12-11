@@ -260,6 +260,141 @@ fn game_mode() {
     );
 }
 
+/// Elevated: stopping a service needs admin rights.
+#[test]
+#[ignore]
+fn service_pause() {
+    let sys = WinActionSys;
+    let read = || sys.service_running("WSearch").unwrap();
+    if read() != Some(true) {
+        println!(
+            "Windows Search is not running here: {:?}; nothing to test",
+            read()
+        );
+        return;
+    }
+    round_trip(
+        "services.session_pause",
+        json!({}),
+        read,
+        || sys.set_service_running("WSearch", true).unwrap(),
+        || {},
+    );
+}
+
+/// Elevated: verifies the purge mechanism itself (the gate is unit-tested).
+#[test]
+#[ignore]
+fn standby_purge() {
+    let sys = WinActionSys;
+    let before = sys.memory_lists().unwrap();
+    println!("before: {before:?}");
+    if before.standby < 512 << 20 {
+        println!("standby cache under 512 MB; too small to see a purge");
+        return;
+    }
+    assert!(
+        sys.purge_standby().unwrap(),
+        "NtSetSystemInformation missing"
+    );
+    let after = sys.memory_lists().unwrap();
+    println!("after: {after:?}");
+    assert!(
+        after.standby < before.standby / 2,
+        "standby cache did not shrink: {} -> {}",
+        before.standby,
+        after.standby
+    );
+}
+
+/// Elevated: writes under HKLM. Also verifies that class 6 means Above
+/// normal, by starting a copy of ping.exe under a test name.
+#[test]
+#[ignore]
+fn ifeo_priority() {
+    let sys = WinActionSys;
+    let exe = "verity-ifeo-probe.exe";
+    let read = || sys.ifeo_priority(exe).unwrap();
+    assert_eq!(read(), None, "left over from an earlier run");
+    round_trip(
+        "sched.game_priority_ifeo",
+        json!({ "exe": exe }),
+        read,
+        || sys.set_ifeo_priority(exe, Some(2)).unwrap(),
+        || sys.set_ifeo_priority(exe, None).unwrap(),
+    );
+
+    let copy = std::env::temp_dir().join(exe);
+    std::fs::copy(r"C:\Windows\System32\PING.EXE", &copy).unwrap();
+    let j = store();
+    let eng = Engine {
+        sys: &sys,
+        journal: &j,
+    };
+    let a = catalog::find("sched.game_priority_ifeo").unwrap();
+    let r = eng.apply(a, json!({ "exe": exe }), "real", "").unwrap();
+    let mut child = Command::new(&copy)
+        .args(["-n", "4", "127.0.0.1"])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_millis(500));
+    let class = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("(Get-Process -Id {}).PriorityClass", child.id()),
+        ])
+        .output()
+        .unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(eng.revert(&row(&j, r)), RevertOutcome::Reverted);
+    let _ = std::fs::remove_file(&copy);
+    assert_eq!(read(), None);
+    assert_eq!(
+        String::from_utf8_lossy(&class.stdout).trim(),
+        "AboveNormal",
+        "CpuPriorityClass {} is not Above normal",
+        catalog::IFEO_ABOVE_NORMAL
+    );
+}
+
+const DX_KEY: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+
+#[test]
+#[ignore]
+fn dx_global_settings() {
+    let sys = WinActionSys;
+    let read = || sys.reg_get(DX_KEY, "DirectXUserGlobalSettings").unwrap();
+    let before = read();
+    if catalog::find("dx.global_settings")
+        .unwrap()
+        .plan(&sys, &json!({}))
+        .is_err()
+    {
+        println!("both settings already on: {before:?}; nothing to test");
+        return;
+    }
+    round_trip(
+        "dx.global_settings",
+        json!({}),
+        read,
+        || {
+            sys.reg_set(
+                DX_KEY,
+                "DirectXUserGlobalSettings",
+                &RegValue::Str("SwapEffectUpgradeEnable=0;".into()),
+            )
+            .unwrap()
+        },
+        || match &before {
+            Some(v) => sys.reg_set(DX_KEY, "DirectXUserGlobalSettings", v).unwrap(),
+            None => sys.reg_delete(DX_KEY, "DirectXUserGlobalSettings").unwrap(),
+        },
+    );
+}
+
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED_RUN: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -476,4 +611,64 @@ fn session_start_speed() {
     assert!(took < Duration::from_secs(3), "session start took {took:?}");
     drop(j);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// M10: a rule's every setting on a real process, then revert compares each
+/// value with the snapshot; drift on the CPU sets is kept as superseded.
+/// Works unelevated on a child process of the test.
+#[test]
+#[ignore]
+fn rule_apply() {
+    let sys = WinActionSys;
+    let mut child = spawn_idle();
+    let key = key_of(&child);
+    let info = sys
+        .processes()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.key == key)
+        .unwrap();
+    let topo = verity_sys::topology::topology().unwrap();
+    let ids: Vec<u32> = topo.cpus.iter().take(2).map(|c| c.set_id).collect();
+    let rule: verity_actions::rules::Rule = serde_json::from_value(json!({
+        "enabled": true, "exe": info.name,
+        "cpu": {"kind": "cpu_sets", "ids": ids},
+        "priority": "below_normal", "efficiency": true, "memory_priority": "low"
+    }))
+    .unwrap();
+    let read = || {
+        (
+            sys.default_cpu_sets(key).unwrap(),
+            sys.priority_class(key).unwrap(),
+            sys.throttling(key).unwrap(),
+            sys.memory_priority(key).unwrap(),
+        )
+    };
+    let params = rule.params_for(&info, Some(&topo)).unwrap();
+    let j = store();
+    let eng = Engine {
+        sys: &sys,
+        journal: &j,
+    };
+    let a = catalog::find("rule.apply").unwrap();
+    let before = read();
+    println!("{}", a.plan(&sys, &params).unwrap());
+    let r = eng.apply(a, params.clone(), "rule-1", "").unwrap();
+    let on = read();
+    assert_eq!(on.1, 0x4000);
+    assert_eq!(on.3, 2);
+    assert_eq!(eng.revert(&row(&j, r)), RevertOutcome::Reverted);
+    assert_eq!(read(), before, "revert did not restore the snapshot");
+
+    // Another tool moves the app after Verity: its cores are kept, the rest goes back.
+    let r = eng.apply(a, params, "rule-1", "").unwrap();
+    sys.set_default_cpu_sets(key, &[topo.cpus[0].set_id])
+        .unwrap();
+    assert_eq!(eng.revert(&row(&j, r)), RevertOutcome::Superseded);
+    let after = read();
+    assert_eq!(after.0, vec![topo.cpus[0].set_id]);
+    assert_eq!((after.1, after.2, after.3), (before.1, before.2, before.3));
+    sys.set_default_cpu_sets(key, &[]).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
 }

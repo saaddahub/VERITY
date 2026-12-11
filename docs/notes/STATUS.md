@@ -66,7 +66,36 @@ Verified on the dev laptop by `apps/verity-cli/tests/record_e2e.rs` (elevated).
 - primary swap chain chosen over the whole capture
 - GPU Engine counter instances fixed when the capture starts
 - database calls run inline on the async runtime
-- framegen has no `--gpu-load` yet (`--hitch-on-event` added in M5)
+
+## M2 — Doctor v1: built, admin checks pending (2026-12-08)
+
+Crate `verity-doctor` (rules D001–D003, D010–D013, D020, D024–D026, D040,
+D050–D052), service method `doctor.run`, `verity doctor [--session] [--json]`,
+the app's Checkup on Home and "What held this session back" on each session.
+
+**Verified**
+- Every rule has fire / near-miss / missing-data unit tests (19 doctor tests,
+  plus the service's context tests); the JSON shape is pinned by
+  `report_json_matches_the_documented_schema` (`docs/04-doctor.md`, "JSON")
+- On the dev laptop through `tools/probes` (`doctor` probe, unelevated, same
+  code as the service, on a copy of the database):
+  - D012 fires (Balanced while plugged in); D040 fires (Game Mode off,
+    `AutoGameModeEnabled=0` confirmed in the registry); D002 fires (3 library
+    games, Intel UHD + RTX 3050 Laptop)
+  - D003 correctly silent (144 of 144 Hz); D026 correctly silent (6 items)
+  - Session 16 (framegen on the Intel UHD): D001 fires with both adapter names
+  - VALORANT sessions: D051 fires, about 97% of windows CPU-bound
+
+**Open**
+- `tools\m2-admin.ps1` (elevated) reinstalls the service and runs
+  `apps/verity-cli/tests/doctor_e2e.rs`: D050 (`--gpu-load 8`), D051
+  (`--cost-ms 19`), D052 (`--fps 60`) and D020 (`stress cpu` beside a
+  session). Not run yet: needs an elevated terminal.
+- D003 with the display set to 60 Hz: manual, owner.
+- Until the service is reinstalled from this build, the app falls back to the
+  old checks on Home.
+- Sessions recorded before 2026-12-08 have no `cpu_share` events, so D020
+  only judges new Session Mode sessions.
 
 ## M3 — Actions and journal: complete (2026-11-26)
 
@@ -122,6 +151,15 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
   `Ride-Win64-Shipping.exe`, BOMBANANA! Demo; the Steamworks redistributables
   app and an incomplete demo are skipped), Epic, GOG, Xbox (unit-tested only),
   manual add. Probe: `cargo run -p verity-probes --bin games` (50 ms).
+- Library scan, added 2026-12-01: Riot, Ubisoft Connect, EA app, Battle.net,
+  Rockstar, Amazon Games from Windows' installed-apps list (machine and every
+  user hive). Verified: VALORANT found as `VALORANT-Win64-Shipping.exe`, scan
+  28 ms; the stale League of Legends entry (folder gone) is skipped. The
+  other five launchers are unit-tested only (not installed here).
+- No handle to any game: process lists read start times from a handle-free
+  snapshot (unit test checks it against `GetProcessTimes`); `actions.apply`
+  refuses games and anti-cheat (unit-tested). The elevated `actions_e2e`
+  suite has not been rerun since (needs admin).
 - Game detection from Microsoft-Windows-Kernel-Process (full path, creation
   time); Idle → Arming → Active → Idle, tested with framegen as a game
 - A process that exits within 10 s never becomes a session (tested, 7 s run)
@@ -181,6 +219,67 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 **Known shortcuts** (each marked `shortcut:` in code)
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
+
+## M11 — Network Control: controls built, admin checks pending (2026-12-11)
+
+`net.live` meter (2026-12-08) plus the controls: a level per app on the
+Network screen (Critical, High, Normal, Low with an upload limit, Blocked),
+"Hold back Windows Update downloads" during game sessions (Changes screen,
+"During game sessions"), the "Do not use NLA" question before the first
+priority tag, and a two-step router latency test. Reasons and departures:
+`docs/notes/decisions.md`, 2026-12-11.
+
+**Verified**
+- Action unit tests with fakes: apply, undo only Verity's policy, a user's
+  policy left alone, an edited policy marked superseded, parameter limits,
+  block path taken from the running program and never the client, Windows'
+  programs and Verity refused, DO and NLA values restored
+- Without admin on build 26300: reading QoS policies and firewall rules,
+  handle-free image path of a running program, latency summary maths
+- The Network screen in the browser preview with sample data
+
+**Open**
+- Elevated: `tools\m11-admin.ps1` (reinstalls the service, runs the
+  `net` probe and the QoS/firewall round trip)
+- Manual, from the roadmap: upload limit at 1 Mbit/s holds within 10%;
+  a packet capture shows the DSCP value (after "Do not use NLA" and a restart
+  if needed); a blocked app cannot connect and unblocking restores it; DO
+  limit applied at session start and put back at the end; the network test
+  contacts only the gateway (firewall log); the owner sets a real app to Low
+  and to Blocked and undoes both
+- No IPv6-only gateway test; no session-scope QoS policies
+
+## M10 — Process Rules: v1 built, admin checks pending (2026-12-08)
+
+CPU topology and presets, rules stored in the database, the journaled
+`rule.apply` action (CPU sets, priority up to Above normal, efficiency mode,
+memory priority), the service rule engine (applies on process start and to
+running matches; puts back when a rule is turned off or deleted), IPC
+`topology.get`, `processes.live`, `rules.list/get/set/enable/delete`, and the
+Processes screen. Scope limits are in `docs/notes/decisions.md`.
+
+**Verified**
+- `topology.get` on the laptop: 6 cores, 12 threads, one efficiency class, one
+  L3 (unit test against this machine); fake topologies give the hybrid, X3D,
+  equal-dies and SMT presets
+- High and Realtime cannot be written in a rule (schema test); the OS layer
+  refuses them too
+- Real test `rule_apply` (unelevated, a child process): all four settings
+  applied, revert matches the snapshot value by value; drift on the CPU sets
+  is kept and marked `superseded` while the other three go back
+- The Processes screen in the browser preview: rules, presets, live list,
+  editor, narrow width
+
+**Open**
+- `tools\m10-admin.ps1` (elevated) reinstalls the service and runs
+  `rules_e2e`: the rule applies when the app starts, shows in
+  `processes.live`, reverts when off, drift is kept; kill the service while a
+  rule is applied and check crash recovery. Not run yet: needs an elevated
+  terminal. Uses a copy of ping.exe because rules on games wait for the Lab.
+- Not built: Restraint, "Prove it" (M7), I/O priority, affinity, path
+  matching, `when` other than always, rules for standard users
+- Manual: the owner builds a rule for a real app on the Processes screen and
+  undoes it
 
 ## M12 — Storage: built, not complete (2026-11-24)
 

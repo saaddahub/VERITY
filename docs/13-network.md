@@ -44,7 +44,7 @@ The user picks one level per app. What each level does is written next to it.
 | Critical | DSCP 46 (EF); never limited | "Marks this app's uploads as urgent. Helps on Wi-Fi with QoS support; most routers ignore it." |
 | High | DSCP 34 (AF41); never limited | Same note |
 | Normal | No change | |
-| Low | DSCP 8 (CS1) and an upload limit (default 25% of measured upload) | "Slows this app's uploads so others go first. Downloads cannot be limited without a driver." |
+| Low | DSCP 8 (CS1) and an upload limit (default 500 KB/s; measuring upload speed would need internet traffic, see `notes/decisions.md` 2026-12-11) | "Slows this app's uploads so others go first. Downloads cannot be limited without a driver." |
 | Blocked | Firewall rule blocking the app | "This app cannot use the internet until you unblock it." |
 
 A custom upload limit (KB/s) can replace the Low default.
@@ -57,7 +57,7 @@ A custom upload limit (KB/s) can replace the Low default.
 | `net.app_dscp` | Persistent or session | QoS policy `Verity-<id>` with DSCP | Low | Off |
 | `net.app_block` | Persistent | Firewall rule `Verity: <app>` | Medium | Off |
 | `net.do_background_limit` | Session | Delivery Optimization background limit during Session Mode | Low | Off |
-| `net.qos_nla` | Persistent, machine | `"Do not use NLA"` value, needed for DSCP outside a domain; may need a reboot | Medium | Off; asked when a DSCP level is first chosen |
+| `net.qos_nla` | Persistent, machine | `"Do not use NLA"` value, needed for DSCP outside a domain; may need a reboot | Medium | Off; asked when a DSCP level is first chosen (approved by the owner 2026-12-11) |
 
 Every policy and rule Verity creates carries its prefix, so revert removes
 exactly what Verity added and never touches the user's own policies or rules.

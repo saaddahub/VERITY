@@ -46,6 +46,7 @@ A closed loop no neighbouring tool offers: measure, attribute (each stutter matc
 - Name: Verity.
 - From `docs/10-ui.md`: "an instrument, not a billboard"; no health score, no "BOOST" button, no fake gauges; every number has a unit; plain, specific language ("Chrome used 14% CPU during your match").
 - Honest output: "no measurable effect" is a real result shown with the same prominence as an improvement.
+- Look and feel (owner, 2026-12-01): a modern gaming companion app at the craft level of Medal's desktop app: dark, art first, status always visible, bold. Verity keeps its own name, mark and accent; never Medal's brand.
 
 ## Evidence on Hand
 

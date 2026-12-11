@@ -6,6 +6,15 @@ disproven in the Lab instead of being trusted on faith.
 
 Items marked **(verify)** must be confirmed with a probe before being relied on.
 
+## What v1 ships (2026-12-08)
+
+Rules match an exe **file name**; `when` is always; settings are CPU sets or a
+preset, priority (Idle to Above normal), efficiency mode and memory priority.
+Rules on library games are stored but paused until the Lab can prove them.
+Changing rules needs an elevated client. Affinity, I/O priority, Restraint,
+"Prove it" and the 10 s drift check come later. Reasons:
+`docs/notes/decisions.md`, 2026-12-08.
+
 ## What Process Lasso does, and what Verity keeps
 
 Research (Bitsum's documentation, 2026): Process Lasso offers persistent CPU
@@ -84,7 +93,7 @@ topology. Presets are offered only when the topology has them:
 | Affinity | `SetProcessAffinityMask` (single processor group only; otherwise use a CPU set) | `PROCESS_SET_INFORMATION` | `GetProcessAffinityMask` |
 | Priority class | `SetPriorityClass`, four allowed values | `PROCESS_SET_INFORMATION` | `GetPriorityClass` |
 | Efficiency | `SetProcessInformation(ProcessPowerThrottling)` | `PROCESS_SET_INFORMATION` | `GetProcessInformation` |
-| Memory priority | `SetProcessInformation(ProcessMemoryPriority)` **(verify)** | `PROCESS_SET_INFORMATION` | `GetProcessInformation` |
+| Memory priority | `SetProcessInformation(ProcessMemoryPriority)` (verified on build 26300, real test `rule_apply`) | `PROCESS_SET_INFORMATION` | `GetProcessInformation` |
 | I/O priority | `NtSetInformationProcess(ProcessIoPriority)` **(verify)**, behind the `undocumented` feature with a capability check; not offered when unavailable | `PROCESS_SET_INFORMATION` | `NtQueryInformationProcess` |
 
 Handles are opened with exactly the rights in the table plus

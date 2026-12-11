@@ -2,6 +2,268 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-11 — M11 Network Control: the controls
+
+- **Five catalog actions, all run by the service, all need an elevated
+  client:** `net.app_dscp`, `net.app_upload_limit`, `net.app_block`,
+  `net.do_background_limit` (session) and `net.qos_nla`. The owner approved
+  `net.qos_nla` on 2026-12-11 on the condition that the app asks first and
+  says a restart may be needed; it is marked `needs_reboot`.
+- **One Verity QoS policy per app, `Verity-<exe>`.** Low is one policy with
+  both the throttle and DSCP 8, because two policies matching the same app
+  compete and only one would apply. A second level for the same app is
+  refused until the first is undone; the Network screen undoes then applies.
+- **Low's default is 500 KB/s, not "25% of measured upload".** Measuring the
+  upload capacity would mean sending traffic to the internet, which
+  `09-safety.md` §3 does not allow. The user can type another limit
+  (8 to 125000 KB/s).
+- **Persistent store only (`localhost`).** The spec allows session policies in
+  `ActiveStore`; nothing asks for them yet, so they are not built. The store is
+  passed as the `PolicyStore` WMI operation option, exactly as
+  `New-NetQosPolicy` does (its CDXML on this PC: `cim:CreateInstance` with
+  `cim:OperationOption:PolicyStore`). `MSFT_NetQosPolicySettingData` has no
+  methods on build 26300; the property is `ThrottleRateAction`, bits per second.
+- **Block rules use the path of the running program, found without opening
+  it** (`NtQuerySystemInformation(SystemProcessIdInformation)`, in
+  `verity-sys::undocumented`, verified for this process on build 26300). The
+  path is never taken from the client. Windows' own programs (under
+  `%SystemRoot%`) and Verity are refused. Two rules, `Verity: <exe> (in)` and
+  `(out)`; undo removes only those names.
+- **HKLM writes go through an allowlist** (`MACHINE_KEYS` in `verity-core`):
+  the Delivery Optimization policy key and `Tcpip\QoS`. Any other key is
+  refused in `verity-sys`.
+- **Delivery Optimization limit is `DOPercentageMaxBackgroundBandwidth` = 10.**
+  **(verify)** that DO reads a changed value without restarting its service.
+- **Network test: 40 ICMP echoes to the IPv4 default gateway, 250 ms apart,
+  per phase** (quiet, then under the user's own load). The gateway comes from
+  `GetBestRoute`, which only reads the routing table. The address is not
+  returned, stored or logged. Round trips are whole milliseconds
+  (`IcmpSendEcho`); IPv6-only networks are not covered yet (`shortcut:` in
+  `netctl.rs`). Below a 20 ms rise the screen says "no measurable effect".
+- **Not verified here (shell not elevated):** creating and deleting a policy
+  and rules (`netctl` ignored test), DSCP on the wire, the throttle holding
+  within 10%, the DO value taking effect. `tools/m11-admin.ps1` runs what can be
+  automated; the rest is in `STATUS.md`.
+
+## 2026-12-08 — M11 Network Control: the meter first, the controls wait
+
+- **`net.live` is built; the controls are not.** The first slice is the
+  per-app meter and the Network screen. Upload limits, DSCP tags, firewall
+  blocks and the Delivery Optimization limit (`net.app_upload_limit`,
+  `net.app_dscp`, `net.app_block`, `net.do_background_limit`) and the gateway
+  latency test come next.
+- **`net.qos_nla` waits for the owner.** DSCP outside a domain needs
+  `"Do not use NLA" = "1"` under `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\QoS`,
+  which may need a reboot **(verify)**. `CLAUDE.md` says to ask before
+  anything that needs a reboot, so it is not built until the owner decides.
+- **The trace runs only while someone watches.** The service starts the
+  `VerityNet` kernel-network session on the first `net.live` call and stops it
+  30 s after the last one; the screen stops asking while the window is hidden.
+  Nothing runs in the background otherwise (lightweight-background rule). A
+  session left behind by a crash is stopped by name when the service starts.
+- **Only names and byte counts.** Events give a pid and a size; the service
+  keeps per-pid totals in memory, turns them into exe names for the reply and
+  stores nothing. No addresses, ports or host names are read or kept.
+- **Payload layout still (verify).** Microsoft-Windows-Kernel-Network
+  (`7dd42a49-5329-4832-8dfd-43d979153a88`, keywords `0x30`), event ids 10/26/42/58
+  for send and 11/27/43/59 for receive, payload starting with PID (u32) then
+  size (u32). Unit tests cover the decoder; `cargo run -p verity-probes --bin net`
+  from an elevated terminal sends 8 MiB over loopback and prints `LAYOUT OK`
+  when the counted bytes are within 5%. Not run yet: this shell is not
+  elevated (`StartTraceW` returns 5).
+
+## 2026-12-08 — M10 Process Rules v1: what ships, what waits
+
+- **Rules match an exe file name, not a path.** Running processes come from
+  the Toolhelp list, which has names only; reading each path would mean
+  opening every process, which `09-safety.md` §2 forbids for listing. One rule
+  per file name; `rules.set` refuses a second.
+- **`when` is always.** "While Session Mode is active" and "while a chosen
+  game runs" are not built yet.
+- **Rules on library games are paused, not applied.** The spec allows a CPU
+  set or Above normal on a game, "Lab first"; without the Lab there is no
+  proof, so a game rule is stored and shown as paused, and the service opens
+  no handle to the game. Applies to every library game, strict passive or not.
+- **Not in v1:** hard affinity (CPU sets cover it and are softer), I/O
+  priority (undocumented, needs a probe), Restraint (needs the Lab to show a
+  gain first, per the spec), "Prove it" (needs M7), the 10 s drift check
+  (drift is found when the rule is turned off, as for every action).
+- **`rules.set`, `rules.enable`, `rules.delete` need an elevated client.**
+  The spec lets a standard user set rules for their own session's apps; the
+  caller's session is not known to the service yet, so v1 treats every rule as
+  machine-wide.
+- **Revert is per setting.** A rule changes up to four settings of one
+  process. When another tool changed one of them since, that one is kept and
+  the others go back; the row is marked `superseded`. Before this, one drifted
+  setting left all four in Verity's state.
+- **Priority is never raised past Above normal, and never touched when it is
+  already High or Realtime** (someone else set it). The set call in
+  `verity-sys` refuses any class but the four allowed ones, so a snapshot can
+  never restore High either.
+- **Memory priority verified.** `SetProcessInformation(ProcessMemoryPriority)`
+  and its `Get` counterpart work on a child process without elevation on
+  Windows 11 build 26300 (real test `rule_apply`).
+- **CPU % for `processes.live` comes from the process snapshot**, never from
+  opening processes: `SYSTEM_PROCESS_INFORMATION` user time (offset 40),
+  kernel time (48) and base priority (72), x64, in the same snapshot as the
+  start times. Verified on build 26300 against this process (CPU time above
+  zero, base priority 8).
+- **Rule applications live in their own journal transactions** (`rule-<id>`).
+  Session Mode's 30 s retry sweep leaves them to the rule engine. Crash
+  recovery reverts them like every session row, then the engine applies the
+  still-enabled rules again. Panic and service stop revert them and do not
+  re-apply to the same process instances; suspend reverts and re-applies after
+  resume.
+
+## 2026-12-08 — Phase 2 actions: verified tokens, a fixed purge gate
+
+- **`dx.global_settings` token names verified** in Windows' own binaries on
+  build 26200: `directxdatabasehelper.dll` contains `DirectXUserGlobalSettings`,
+  `SwapEffectUpgradeEnable`, `VRROptimizeEnable` and `AutoHDREnable`; `dxgi.dll`
+  contains `SwapEffectUpgradeEnable`. The real test applied and reverted the
+  value on the laptop (it was not set before and is not set after).
+- **`memory.standby_purge` gate corrected.** The spec said "available memory
+  < 15% and standby > 25%", which can never hold: Windows counts the standby
+  cache inside available memory. The gate is now free memory (available
+  minus standby) < 15% with standby > 25%. On the laptop at the time: 15.7 GB
+  RAM, 5.6 GB available, 4.0 GB standby, so 10.5% free and 25.2% standby.
+  The purge itself needs an elevated or SYSTEM token; unelevated it is refused
+  with `ERROR_NOT_ALL_ASSIGNED` before any call. Still **(verify)** until the
+  admin test `standby_purge` runs.
+- **Session actions can be switched on in the app.** A "During game sessions"
+  section on the Changes screen edits the default profile through the
+  existing `profile.get`/`profile.set` methods. Medium-risk actions carry a
+  label and their downside, and stay off until the user turns them on
+  (`09-safety.md` §5, explicit opt-in).
+- **`services.session_pause` allowlist is compiled in** (`WSearch` only), and
+  revert starts only allowlisted names whatever the stored snapshot says.
+- **Strict passive detection** (`verity-actions::anticheat`), shared by every
+  game-targeted action: the user's switch (`strict_passive` in the game's
+  profile), Riot games (Vanguard), a list of kernel anti-cheat titles,
+  anti-cheat files within three folders above the exe (Easy Anti-Cheat,
+  BattlEye, mhyprot, XIGNCODE, GameGuard, any name containing "anticheat"),
+  and FACEIT or ESEA running. Image-load events are not read yet; the folder
+  check stands in for them because EAC and BattlEye ship their modules beside
+  the game. Every check errs toward leaving the game alone. On the laptop:
+  VALORANT is strict passive, BOMBANANA! Demo and RV There Yet? are not.
+  Vanguard's `vgc.exe` does not by itself make other games strict passive:
+  it runs whenever Vanguard is installed and guards only Riot games.
+- **`sched.game_priority_ifeo` before `sched.game_priority`.** The IFEO
+  variant gives the same Above normal class without Verity ever opening the
+  game's process, so it is built first. The in-session variant, which opens
+  the game with `PROCESS_SET_INFORMATION`, waits until image-load events feed
+  the strict passive check. IFEO is a machine setting, so it needs an elevated
+  client (`verity actions apply sched.game_priority_ifeo --param exe=<game.exe>`
+  from an administrator terminal); the app does not offer it yet.
+- **`power.session_scheme` waits for the Lab (M7).** It is "Off; Lab first"
+  and `power.session_overlay` already gives Best performance during play, so
+  without the Lab there is no way to show it adds anything (prime directive
+  1). Its "minimum unparked cores" tuning also sits next to the blacklisted
+  core-unparking tweak (`09-safety.md` §4), which the owner should weigh when
+  the Lab can measure it.
+
+## 2026-12-08 — M2 Doctor built here; facts split between service and app
+
+The owner asked for the milestones that were behind to be finished, so M2 was
+built here (the co-developer's M2 never reached GitHub, as with M3).
+
+- **Rules are a function table, not a trait.** `RULES` in
+  `crates/verity-doctor/src/rules.rs` lists `{ id, kind, eval }`; each rule is
+  one plain function over a pure `DoctorContext` of `Option`s. Missing data
+  means the rule does not fire. Same testability, less ceremony.
+- **No `verity agent run`.** The roadmap planned a headless agent for the
+  user-session reads. The CLI and the app already read displays, Game Mode,
+  GPU preferences and startup items themselves (M3's agent actions), so they
+  send those facts with `doctor.run` as `agent`. The service bounds them
+  (500 items, 1 KiB strings, 16 displays) and only echoes them in findings.
+- **Session statistics are stored as events** (`cpu_share`, `on_battery`,
+  `ac_drain`) at the end of each Standard capture, so D010, D011 and D020 read
+  the database instead of raw samples. Frame Story ignores these kinds. Light
+  captures (`verity record`) have none, so those rules stay silent there.
+- **Capped needs a cap rate, not just a steady frame time.** PresentMon's CPU
+  busy time cannot separate a frame limiter's wait from game work: framegen's
+  `--cost-ms 19` (steady CPU work) and `--fps 60` (a limiter) look alike. A
+  steady window is "capped" only when its frame rate sits on a refresh divisor,
+  just under the refresh rate, or at 30, 60 or 120 FPS. Otherwise it falls
+  through to CPU-bound or mixed.
+- **GPU type from vendor and memory.** "Integrated" is an Intel or AMD adapter
+  with under 2 GiB of dedicated memory; D001 and D002 need one integrated and
+  one discrete adapter.
+- **D024 reads Windows' seek-penalty property** (`IOCTL_STORAGE_QUERY_PROPERTY`)
+  on volumes the service listed itself, opened with no access rights.
+- **framegen `--gpu-load <n>`** copies a 64 MiB texture `n` times a frame, for
+  the GPU-bound end-to-end test (uncapped on the RTX 3050 Laptop: 471 frames in
+  3 s at 0, 75 at 10, 27 at 30).
+
+## 2026-12-01 — Background footprint: the window goes, the tray stays
+
+Owner rule: Verity is a background app and must be light. Measured on the dev
+laptop (debug build): with the window open the app and its WebView2 took 7
+processes, 472 MB working set, 233 MB private, 0.78% of one core idle.
+**Closing the window now destroys it** instead of hiding it; the tray, panic
+hotkey and Session Mode agent stay, and "Open Verity" builds the window again.
+Closed to the tray: 1 process, 37 MB working set, 9.5 MB private, 0.05% of one
+core (16 ms CPU in 30 s). Also: the service's "is this a game?" check (a GPU
+counter read and a database lookup) runs every 5 s instead of every second;
+the agent lists audio sessions only while a session runs (the service says so
+in its reply); the page stops polling while minimised. The idle service was
+below the 0.8% resolution of the process CPU counter before these changes.
+
+## 2026-12-01 — Games found without a launcher; the library rescans by itself
+
+Owner report: the library kept uninstalled games (Forza) and missed repacks
+and standalone installs. **Repacks are found by their game files**, not by
+name or publisher: FitGirl-style entries register with no publisher and an
+Inno Setup uninstaller, the same as ordinary apps, so only the folder's
+engine and game-SDK files tell them apart. **The library rescans** every 10
+minutes while idle, when the app opens and after each session; before, it
+scanned only at service start, so installs and uninstalls went unseen.
+Uninstalled games still leave only once their exe is gone (Forza left one
+`ClockSkew.json`, so it goes on the next scan).
+
+## 2026-12-01 — Performance programme Phase 1: every launcher, no handles to games
+
+Owner direction (2026-12-01): find every installed game, and optimize deeply
+without anti-cheat risk. Phase 1 of the approved three-phase programme.
+
+**Six more launchers, from one documented source.** Riot, Ubisoft Connect, EA
+app, Battle.net, Rockstar and Amazon Games are found through Windows'
+installed-apps list (uninstall registry keys) instead of each launcher's
+private files. Those formats (Battle.net's protobuf `product.db`, EA's
+encrypted install list, Amazon's SQLite) are undocumented and only one
+launcher is on the dev laptop. Only Riot's rule is verified here (VALORANT,
+found in 28 ms on a 345-entry list). The others stay **(verify)** until a
+machine with that launcher runs `cargo run -p verity-probes --bin games`.
+User entries are read from each loaded user hive under `HKEY_USERS`, because
+the service is SYSTEM and Riot writes to the user's own hive.
+
+**Process lists open no process.** `WinActionSys::processes` used to open
+every process, the game and anti-cheat included, with
+`PROCESS_QUERY_LIMITED_INFORMATION` to read its start time. That went beyond
+`09-safety.md` §2 and is what Vanguard-class anti-cheat watches for. Start
+times now come from one `NtQuerySystemInformation(SystemProcessInformation)`
+snapshot (`verity-sys::undocumented::process_start_times`). The start time
+sits in the documented struct's `Reserved1` bytes (x64 offset 32), so the
+code checks it against its own `GetProcessTimes` value before trusting it.
+On a mismatch every start time is unknown, which leaves every process
+untouched. Verified on build 26200.
+
+**Client requests cannot target games or anti-cheat.** `actions.apply` used to
+trust the process name in the request, so an elevated client could aim an
+efficiency or CPU-set change at a game. The name now always comes from
+Windows, anti-cheat and library games are refused, and single-app changes
+wait while a session runs.
+
+**No separate anti-cheat flag yet.** With the two fixes above, Verity opens no
+handle to any game, so every game already gets strict passive treatment.
+Per-game anti-cheat detection is needed only when actions that touch the game
+land (M8: `sched.game_priority`, CPU set rules). Riot's
+`product_settings.yaml` (`dependencies.vanguard: true`) is one source for it.
+
+**The "is this a game?" fallback already existed** (foreground, 3D load for
+10 s), so pirated, standalone and unknown games were already covered; it was
+left as is.
+
 ## 2026-12-01 — M13: custom scans run in the app; game-time note points to maintenance settings
 
 **"Scan a file or folder" runs in the app, under the user's account**, through

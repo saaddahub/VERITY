@@ -15,6 +15,14 @@ const GPU_OTHER_PCT: f32 = 20.0;
 /// A performance-limit drop this large is a throttle event.
 const THROTTLE_POINTS: f32 = 10.0;
 const THROTTLE_MAX_S: u64 = 10;
+/// Processes averaging less than this many cores are not stored as `cpu_share`.
+const SHARE_MIN_CORES: f64 = 0.02;
+/// Most `cpu_share` events per segment, busiest first.
+const SHARE_MAX_PROCS: usize = 20;
+/// Battery points lost while plugged in that count as `ac_drain`...
+const AC_DRAIN_POINTS: f64 = 2.0;
+/// ...over at least this long (docs/04-doctor.md D011).
+const AC_DRAIN_MIN_S: u64 = 60;
 
 /// Processes never blamed for CPU: idle accounting and Verity itself.
 fn ignored(name: &str) -> bool {
@@ -182,6 +190,78 @@ pub fn from_samples(
     out
 }
 
+/// Session statistics for Doctor (docs/04-doctor.md), stored as events that
+/// Frame Story does not treat as candidates:
+/// - `cpu_share`: each non-game process's average cores over the segment (D020);
+/// - `on_battery`: each stretch on battery, magnitude in seconds (D010);
+/// - `ac_drain`: a stretch plugged in during which the battery still lost
+///   charge, magnitude in percent points (D011).
+pub fn session_stats(samples: &[StorySample], game_pid: u32, freq: u64) -> Vec<SysEvent> {
+    let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
+        return Vec::new();
+    };
+    let period = PERIOD_MS * freq / 1000;
+    let start = first.qpc.saturating_sub(period);
+    let mut cores: HashMap<String, f64> = HashMap::new();
+    for s in samples {
+        for (inst, pct) in &s.proc_cpu {
+            if let Some((name, pid)) = split_instance(inst) {
+                if pid != game_pid && pid != 0 && !ignored(name) {
+                    *cores.entry(format!("{name}.exe")).or_default() += f64::from(*pct) / 100.0;
+                }
+            }
+        }
+    }
+    let n = samples.len() as f64;
+    let mut out: Vec<SysEvent> = cores
+        .into_iter()
+        .map(|(subject, c)| (subject, c / n))
+        .filter(|(_, c)| *c >= SHARE_MIN_CORES)
+        .map(|(subject, c)| SysEvent {
+            qpc: start,
+            duration_ticks: last.qpc - start,
+            kind: "cpu_share".into(),
+            subject,
+            magnitude: c,
+        })
+        .collect();
+    out.sort_by(|a, b| b.magnitude.total_cmp(&a.magnitude));
+    out.truncate(SHARE_MAX_PROCS);
+
+    for run in samples.chunk_by(|a, b| a.on_ac == b.on_ac) {
+        let (a, b) = (&run[0], &run[run.len() - 1]);
+        let from = a.qpc.saturating_sub(period);
+        let ticks = b.qpc - from;
+        match a.on_ac {
+            Some(false) => out.push(SysEvent {
+                qpc: from,
+                duration_ticks: ticks,
+                kind: "on_battery".into(),
+                subject: "on battery".into(),
+                magnitude: ticks as f64 / freq as f64,
+            }),
+            Some(true) => {
+                let lost = match (a.battery_pct, b.battery_pct) {
+                    (Some(x), Some(y)) => f64::from(x) - f64::from(y),
+                    _ => 0.0,
+                };
+                if lost >= AC_DRAIN_POINTS && ticks >= AC_DRAIN_MIN_S * freq {
+                    out.push(SysEvent {
+                        qpc: from,
+                        duration_ticks: ticks,
+                        kind: "ac_drain".into(),
+                        subject: "battery drained while plugged in".into(),
+                        magnitude: lost,
+                    });
+                }
+            }
+            None => {}
+        }
+    }
+    out.sort_by_key(|e| e.qpc);
+    out
+}
+
 /// Fixed event-log channels Verity watches.
 pub const DEFENDER: &str = "Microsoft-Windows-Windows Defender/Operational";
 pub const UPDATE: &str = "Microsoft-Windows-WindowsUpdateClient/Operational";
@@ -335,7 +415,59 @@ mod tests {
             gpu_engines: gpu.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
             perf_limit_pct: limit,
             on_ac: ac,
+            battery_pct: None,
         }
+    }
+
+    #[test]
+    fn session_stats_average_cpu_and_power_stretches() {
+        let mut s: Vec<StorySample> = (0..400)
+            .map(|i| {
+                let t = 1.0 + i as f64 * 0.25;
+                let ac = Some(i >= 40);
+                let mut x = sample(
+                    t,
+                    &[("stress:50", 200.0), ("game:7", 400.0), ("tiny:9", 1.0)],
+                    &[],
+                    f32::NAN,
+                    ac,
+                );
+                // Plugged in from 11 s, but the battery falls 80 -> 77 by the end.
+                x.battery_pct = Some(if i < 40 {
+                    81
+                } else {
+                    80 - ((i - 40) / 90) as u8
+                });
+                x
+            })
+            .collect();
+        let ev = session_stats(&s, 7, FREQ);
+        let kinds: Vec<(&str, &str)> = ev
+            .iter()
+            .map(|e| (e.kind.as_str(), e.subject.as_str()))
+            .collect();
+        // The game and the 0.01-core process are not stored.
+        assert_eq!(
+            kinds,
+            [
+                ("cpu_share", "stress.exe"),
+                ("on_battery", "on battery"),
+                ("ac_drain", "battery drained while plugged in")
+            ]
+        );
+        assert!((ev[0].magnitude - 2.0).abs() < 1e-9);
+        assert!((ev[1].magnitude - 10.0).abs() < 1e-9);
+        assert!((ev[2].magnitude - 3.0).abs() < 1e-9);
+
+        // Near miss: 1 point lost on AC is not a drain; missing data is nothing.
+        for x in &mut s[40..] {
+            x.battery_pct = Some(80);
+        }
+        s[399].battery_pct = Some(79);
+        assert!(!session_stats(&s, 7, FREQ)
+            .iter()
+            .any(|e| e.kind == "ac_drain"));
+        assert!(session_stats(&[], 7, FREQ).is_empty());
     }
 
     #[test]

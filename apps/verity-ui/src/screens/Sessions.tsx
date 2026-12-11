@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, type DoctorReport, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
 import { appName, checks, verdict } from "../checks.ts";
-import { Icon, Readings, Sheet, when } from "../ui.tsx";
+import { CheckList, FrameThumb, GameArt, gameFor, Icon, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Headline } from "./Headline.tsx";
 import { Trace, type Lane } from "./Trace.tsx";
 import { StoryPanel, kindLabel } from "./Story.tsx";
+import { Findings } from "./Findings.tsx";
 
 /** Lanes for the trace: reported causes first, then the busiest other kinds. */
 function lanesFrom(story: StoryData | null): Lane[] {
@@ -55,9 +56,13 @@ export function Sessions({ data, selected, go }: { data: Data; selected?: number
               aria-current={s.id === current.id ? "true" : undefined}
               onClick={() => go({ name: "sessions", id: s.id })}
             >
-              <span className={`dot ${v.mark}`} aria-hidden="true" />
+              <span className="thumb" aria-hidden="true">
+                <GameArt game={gameFor(s.summary.exe, data.games)} name={appName(s.summary.exe)} kind="hero" fallback={<FrameThumb id={s.id} chunks={s.frame_chunks} />} />
+              </span>
               <span>
-                <span className="name">{appName(s.summary.exe)}</span>
+                <span className="name">
+                  <span className={`dot ${v.mark}`} aria-hidden="true" /> {appName(s.summary.exe)}
+                </span>
                 <span className="when" style={{ display: "block" }}>
                   #{s.id} · {when(s.started_utc)}
                 </span>
@@ -70,12 +75,39 @@ export function Sessions({ data, selected, go }: { data: Data; selected?: number
           );
         })}
       </div>
-      <Detail key={current.id} session={current} info={data.info} />
+      <Detail key={current.id} session={current} data={data} go={go} />
     </div>
   );
 }
 
-function Detail({ session, info }: { session: SessionRow; info: SystemInfo | null }) {
+/** Doctor's session findings; quick checks if the service predates Doctor. */
+function SessionDoctor({ session, info, go }: { session: SessionRow; info: SystemInfo | null; go: (p: Page) => void }) {
+  const [report, setReport] = useState<DoctorReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(() => {
+    api.doctor(session.id).then(setReport, (e) => setError(String(e)));
+  }, [session.id]);
+  useEffect(run, [run]);
+  if (error)
+    return (
+      <section className="widget" aria-labelledby="sc">
+        <h3 id="sc">Checks for this recording</h3>
+        <CheckList rows={checks(session, info).filter((c) => c.system === "Graphics" || c.system === "Verity itself")} />
+      </section>
+    );
+  return (
+    <Findings
+      title="What held this session back"
+      findings={report ? report.findings.filter((f) => f.kind === "session") : null}
+      checked={report?.rules_checked.length ?? 0}
+      onFixed={run}
+      openChanges={() => go({ name: "changes" })}
+    />
+  );
+}
+
+function Detail({ session, data, go }: { session: SessionRow; data: Data; go: (p: Page) => void }) {
+  const info: SystemInfo | null = data.info;
   const [full, setFull] = useState<Session | null>(null);
   const [trace, setTrace] = useState<TraceData | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
@@ -107,19 +139,54 @@ function Detail({ session, info }: { session: SessionRow; info: SystemInfo | nul
   };
 
   return (
-    <div style={{ display: "grid", gap: 24 }}>
-      <section className="verdict" aria-labelledby="sv">
-        <div>
+    <div className="session-detail">
+      <section className="hero short" aria-labelledby="sv">
+        <GameArt game={gameFor(s.exe, data.games)} name={appName(s.exe)} kind="hero" />
+        <div className="hero-copy">
           <Headline id="sv" v={verdict(session)} />
-          <div className="meta">
-            Recording #{session.id} · {when(session.started_utc)} · {s.capture_s.toFixed(1)} s · first {s.warmup_excluded_s.toFixed(0)} s left out
+          {st.frame_count > 0 && (
+            <div className="hero-stats">
+              <div>
+                <b>
+                  {st.avg_fps.toFixed(1)}
+                  <small>FPS</small>
+                </b>
+                <span>Average</span>
+              </div>
+              <div>
+                <b>
+                  {st.low_1pct_fps.toFixed(1)}
+                  <small>FPS</small>
+                </b>
+                <span>Slowest 1%</span>
+              </div>
+              <div>
+                <b>
+                  {st.low_01pct_fps.toFixed(1)}
+                  <small>FPS</small>
+                </b>
+                <span>Slowest 0.1%</span>
+              </div>
+              <div>
+                <b>
+                  {session.hitches.count}
+                  {session.hitches.count > 0 && <small>{st.hitch_rate_per_min.toFixed(1)}/min</small>}
+                </b>
+                <span>Stutters</span>
+              </div>
+            </div>
+          )}
+          <div className="hero-foot">
+            <div className="actions">
+              <button className="btn" onClick={exportCsv} disabled={exporting}>
+                <Icon name="download" />
+                {exporting ? "Saving…" : "Export CSV"}
+              </button>
+            </div>
+            <span className="pill">{when(session.started_utc)}</span>
+            <span className="pill">{s.capture_s.toFixed(1)} s recorded</span>
+            <span className="pill">first {s.warmup_excluded_s.toFixed(0)} s left out</span>
           </div>
-        </div>
-        <div className="actions">
-          <button className="btn" onClick={exportCsv} disabled={exporting}>
-            <Icon name="download" />
-            {exporting ? "Saving…" : "Export CSV"}
-          </button>
         </div>
       </section>
       {exported && (
@@ -127,24 +194,6 @@ function Detail({ session, info }: { session: SessionRow; info: SystemInfo | nul
           {exported}
         </p>
       )}
-
-      {st.frame_count > 0 && (
-        <Readings
-          items={[
-            { label: "Average", value: st.avg_fps.toFixed(1), unit: "FPS" },
-            { label: "Slowest 1%", value: st.low_1pct_fps.toFixed(1), unit: "FPS" },
-            { label: "Slowest 0.1%", value: st.low_01pct_fps.toFixed(1), unit: "FPS" },
-            { label: "Stutters", value: String(session.hitches.count), unit: session.hitches.count ? `${st.hitch_rate_per_min.toFixed(1)}/min` : undefined },
-          ]}
-        />
-      )}
-
-      <Sheet
-        rows={checks(session, info).filter((c) => c.system === "Graphics" || c.system === "Verity itself")}
-        foot="Checked against this recording"
-      />
-
-      {st.frame_count > 0 && <StoryPanel data={story} error={storyError} />}
 
       <section className="panel trace-panel" aria-labelledby="th">
         <div className="trace-head">
@@ -165,30 +214,16 @@ function Detail({ session, info }: { session: SessionRow; info: SystemInfo | nul
         ) : (
           <div className="trace-canvas" aria-busy="true" />
         )}
+        <p className="trace-foot">
+          {s.total_frames.toLocaleString()} frames · pacing spread {st.pacing_spread_ms.toFixed(2)} ms · {st.duration_s.toFixed(1)} s counted
+          {gaps > 0 && ` · ${gaps} short ${gaps === 1 ? "gap" : "gaps"} in the recording, not counted as stutter`}
+          {` · measuring used ${s.overhead_cpu_pct.toFixed(2)}% CPU`}
+        </p>
       </section>
 
-      <dl className="panel facts" style={{ margin: 0 }}>
-        <div>
-          <dt>Frames recorded</dt>
-          <dd className="reading">{s.total_frames.toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt>Frame pacing spread</dt>
-          <dd className="reading">{st.pacing_spread_ms.toFixed(2)} ms</dd>
-        </div>
-        <div>
-          <dt>Length counted</dt>
-          <dd className="reading">{st.duration_s.toFixed(1)} s</dd>
-        </div>
-        {gaps > 0 && (
-          <div>
-            <dt>Gaps in the recording</dt>
-            <dd>
-              {gaps} short {gaps === 1 ? "gap" : "gaps"}, not counted as stutter
-            </dd>
-          </div>
-        )}
-      </dl>
+      {st.frame_count > 0 && <StoryPanel data={story} error={storyError} />}
+
+      <SessionDoctor session={session} info={info} go={go} />
     </div>
   );
 }

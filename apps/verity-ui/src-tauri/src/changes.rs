@@ -53,17 +53,24 @@ pub async fn changes_plan(id: String, params: Value) -> Res<Value> {
     .await
 }
 
-/// Applies an app-side action. Before the first change ever, the service makes
-/// a restore point; if it cannot, the user is asked first (`needs_consent`)
-/// and the call is repeated with `proceed_without`.
+/// Applies an action. Service actions (the network levels) go to the service,
+/// which needs Verity run as administrator. Before the first app-side change
+/// ever, the service makes a restore point; if it cannot, the user is asked
+/// first (`needs_consent`) and the call is repeated with `proceed_without`.
 #[tauri::command]
 pub async fn changes_apply(id: String, params: Value, proceed_without: bool) -> Res<Value> {
     blocking(move || {
         let a = catalog::find(&id).ok_or("not in the action catalog")?;
-        if a.info().executor != Executor::Agent {
-            return Err("this change is made by Session Mode, not from here".into());
-        }
         let j = journal()?;
+        if a.info().executor == Executor::Service {
+            if a.info().scope == verity_core::actions::Scope::Session {
+                return Err("this change is made by Session Mode, not from here".into());
+            }
+            let r = j
+                .call("actions.apply", json!({ "id": id, "params": params }))
+                .map_err(|e| e.to_string())?;
+            return Ok(json!({ "status": "applied", "id": r["id"] }));
+        }
         if let RestoreCheck::NeedsConsent(why) =
             agent::restore_check(&j, proceed_without).map_err(|e| e.to_string())?
         {

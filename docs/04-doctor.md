@@ -4,23 +4,31 @@ A rule engine that finds what is actually wrong. Each rule is small, testable wi
 
 ## Rule interface
 
+Rules are a static table in `crates/verity-doctor/src/rules.rs`, one plain
+function per rule, so the catalog reads top to bottom and needs no trait objects:
+
 ```rust
-pub trait Rule {
-    fn id(&self) -> &'static str;                  // "D003"
-    fn kind(&self) -> RuleKind;                    // Static | Session
-    fn evaluate(&self, ctx: &DoctorContext) -> Option<Finding>;
+pub struct Rule {
+    pub id: &'static str,                          // "D003"
+    pub kind: RuleKind,                            // Static | Session
+    pub eval: fn(&DoctorContext) -> Option<Finding>,
 }
 
 pub struct Finding {
-    pub rule_id: &'static str,
+    pub rule_id: String,
+    pub kind: RuleKind,
     pub severity: Severity,        // Critical | High | Medium | Info
     pub confidence: Confidence,    // High | Medium | Low
     pub title: String,             // plain language
     pub evidence: Vec<Evidence>,   // named numbers with units
     pub explanation: String,       // why it matters
-    pub remedy: Remedy,            // Action(ActionRef) | Guide(steps) | LabSuggestion | None
+    pub remedy: Remedy,            // kind: action | guide | lab_suggestion | none,
+                                   // with catalog actions and plain steps
 }
 ```
+
+`DoctorContext` holds only `Option`s. A rule whose data is missing does not fire,
+so a partly filled context is always safe.
 
 - **Static** rules read current system state and can run any time.
 - **Session** rules need a recorded session (or several) and read its summary, samples and events.
@@ -92,6 +100,36 @@ Thresholds are config values; the numbers below are defaults.
 | D051 | The game is CPU-bound | Session: CPU-bound share > 50% | Prioritize D020, D013, scheduling actions; guide on CPU-heavy settings |
 | D052 | A frame cap is limiting FPS | Session: capped share > 70% | Info: state the cap value. This is fine if intended. |
 
+## Where the facts come from
+
+`doctor.run` runs in the service. The service fills what it can read itself:
+system info, the power mode, fixed drives (size, free space, seek penalty), the
+game library and, with `session_id`, the stored session (frames after the
+warm-up, and its events).
+
+The service runs in session 0 and cannot see the user's displays, Game Mode,
+per-app GPU preferences or startup items. The client (desktop app or CLI) reads
+those in the user's session and sends them as `agent` with the request. The
+service bounds them in size and only shows them back in findings; it never acts
+on them.
+
+Session rules that need background activity (D010, D011, D020) read per-session
+statistics the capture stores as events: `cpu_share` (average cores per
+non-game process name), `on_battery` and `ac_drain`. Only Standard captures
+(Session Mode) store events; a Light capture (`verity record`) has frames only,
+so those rules do not fire on it.
+
+### Bottleneck windows
+
+Each 1 s window with at least 5 frames is classified by its median frame time
+and median GPU busy time: **GPU-bound** when GPU busy ≥ 90% of the frame time;
+**capped** when the frame time is steady (90% of frames within ±3% of the
+median) and the frame rate sits on a cap rate; **CPU-bound** when GPU busy ≤ 75%;
+**mixed** otherwise. Cap rates are each display's refresh rate divided by 1–4,
+the 1–5 FPS just below it (VRR caps), and 30, 60 and 120 FPS. A steady frame time
+alone is not enough, because PresentMon's CPU busy time cannot tell a frame
+limiter from game work. D050–D052 need at least 10 judged windows.
+
 ## Ordering and presentation
 
 Sort by severity, then confidence. Show at most the top five by default with the rest collapsed. Each finding shows: title, the evidence numbers, a two-sentence explanation, and its remedy with a risk label.
@@ -113,6 +151,39 @@ verity doctor                 # static rules
 verity doctor --session <id>  # static + session rules
 verity doctor --json
 ```
+
+## JSON
+
+`verity doctor --json` prints the `doctor.run` reply unchanged. Schema version 1:
+
+```json
+{
+  "schema": 1,                       // bumped when this shape changes
+  "session_id": 16,                  // null for static-only runs
+  "rules_checked": ["D001", "..."],  // every rule that ran, fired or not
+  "findings": [                      // most severe first, then most sure
+    {
+      "rule_id": "D052",
+      "kind": "session",             // static | session
+      "severity": "info",            // critical | high | medium | info
+      "confidence": "high",          // high | medium | low
+      "title": "A frame cap held framegen at 60 FPS",
+      "evidence": [
+        { "name": "frame cap", "value": 60.0, "unit": "FPS" },
+        { "name": "time at the cap", "value": 96.7, "unit": "%" }
+      ],                             // value: number or string
+      "explanation": "Two plain sentences.",
+      "remedy": {
+        "kind": "none",              // action | guide | lab_suggestion | none
+        "actions": [],               // catalog actions: { "id", "params" }
+        "steps": []                  // plain steps for the user
+      }
+    }
+  ]
+}
+```
+
+Fields are only added within a schema version, never renamed or removed.
 
 ## Tests
 
