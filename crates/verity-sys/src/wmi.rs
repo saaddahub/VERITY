@@ -1,5 +1,6 @@
-//! Read-only WMI queries and one method call, for drive health and Optimize
-//! Drives (docs/14-storage.md) and, later, Defender status (docs/15).
+//! WMI queries, method calls, and creating and deleting instances: drive
+//! health and Optimize Drives (docs/14-storage.md), Defender (docs/15) and
+//! QoS policies (docs/13-network.md).
 //! Namespaces, queries and method names are constants in the callers, never
 //! client input.
 
@@ -12,8 +13,9 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_BSTR};
 use windows::Win32::System::Wmi::{
-    IEnumWbemClassObject, IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator,
-    WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE, WBEM_INFINITE,
+    IEnumWbemClassObject, IWbemClassObject, IWbemContext, IWbemLocator, IWbemServices, WbemContext,
+    WbemLocator, WBEM_FLAG_CREATE_ONLY, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
+    WBEM_GENERIC_FLAG_TYPE, WBEM_INFINITE,
 };
 
 use crate::{hresult, wide};
@@ -59,10 +61,23 @@ pub type Row = Vec<Value>;
 /// for as long as it lives. Create, use and drop it on one thread.
 pub struct Wmi {
     svc: IWbemServices,
+    /// Operation options sent with every call (the QoS `PolicyStore`).
+    ctx: Option<IWbemContext>,
     _com: Com,
 }
 
-struct Com;
+/// COM initialized (multithreaded) on this thread while it lives.
+pub(crate) struct Com;
+
+impl Com {
+    pub(crate) fn init() -> Result<Self, OsError> {
+        // SAFETY: no preconditions; balanced by Drop (also on S_FALSE).
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
+            .ok()
+            .map_err(hresult("CoInitializeEx"))?;
+        Ok(Com)
+    }
+}
 
 impl Drop for Com {
     fn drop(&mut self) {
@@ -87,14 +102,38 @@ fn read(obj: &IWbemClassObject, name: &str) -> Value {
     i64::try_from(&v).map_or(Value::Null, Value::Int)
 }
 
+/// Sets each property; `Value::Null` is skipped and keeps the default.
+fn put(inst: &IWbemClassObject, props: &[(&str, Value)]) -> Result<(), OsError> {
+    for (name, value) in props {
+        let v = match value {
+            Value::Null => continue,
+            Value::Bool(b) => VARIANT::from(*b),
+            Value::Int(i) => VARIANT::from(i32::try_from(*i).map_err(|_| OsError {
+                api: "IWbemClassObject::Put",
+                code: 0x8004_1005, // WBEM_E_TYPE_MISMATCH
+            })?),
+            // CIM uint64 and sint64 travel as strings.
+            Value::Text(t) => VARIANT::from(BSTR::from(t.as_str())),
+        };
+        let key = wide(name);
+        // SAFETY: `key` is NUL-terminated; `v` outlives the call; type 0
+        // means the property's declared type.
+        unsafe { inst.Put(PCWSTR(key.as_ptr()), 0, &v, 0) }
+            .map_err(hresult("IWbemClassObject::Put"))?;
+    }
+    Ok(())
+}
+
 impl Wmi {
     /// Connects to `namespace` (for example `ROOT\Microsoft\Windows\Storage`).
     pub fn connect(namespace: &str) -> Result<Self, OsError> {
-        // SAFETY: no preconditions; balanced by `Com`'s Drop (also on S_FALSE).
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .ok()
-            .map_err(hresult("CoInitializeEx"))?;
-        let com = Com;
+        Self::connect_with(namespace, &[])
+    }
+
+    /// Connects with string operation options sent on every call, like
+    /// `("PolicyStore", "localhost")` for the NetQos provider.
+    pub fn connect_with(namespace: &str, options: &[(&str, &str)]) -> Result<Self, OsError> {
+        let com = Com::init()?;
         // SAFETY: COM is initialized on this thread.
         let locator: IWbemLocator =
             unsafe { CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER) }
@@ -127,7 +166,75 @@ impl Wmi {
             )
         }
         .map_err(hresult("CoSetProxyBlanket"))?;
-        Ok(Self { svc, _com: com })
+        let ctx = if options.is_empty() {
+            None
+        } else {
+            // SAFETY: COM is initialized on this thread.
+            let ctx: IWbemContext =
+                unsafe { CoCreateInstance(&WbemContext, None, CLSCTX_INPROC_SERVER) }
+                    .map_err(hresult("CoCreateInstance(WbemContext)"))?;
+            for (k, v) in options {
+                let key = wide(k);
+                let v = VARIANT::from(BSTR::from(*v));
+                // SAFETY: `key` is NUL-terminated; `v` outlives the call.
+                unsafe { ctx.SetValue(PCWSTR(key.as_ptr()), 0, &v) }
+                    .map_err(hresult("IWbemContext::SetValue"))?;
+            }
+            Some(ctx)
+        };
+        Ok(Self {
+            svc,
+            ctx,
+            _com: com,
+        })
+    }
+
+    /// Creates an instance of `class` with `props` (`Value::Null` not sent).
+    pub fn create(&self, class: &str, props: &[(&str, Value)]) -> Result<(), OsError> {
+        let mut cls: Option<IWbemClassObject> = None;
+        // SAFETY: `svc` is live; the BSTR outlives the call; `cls` receives the class.
+        unsafe {
+            self.svc.GetObject(
+                &BSTR::from(class),
+                Default::default(),
+                self.ctx.as_ref(),
+                Some(&mut cls),
+                None,
+            )
+        }
+        .map_err(hresult("IWbemServices::GetObject"))?;
+        let cls = cls.ok_or(OsError {
+            api: "IWbemServices::GetObject",
+            code: 0,
+        })?;
+        // SAFETY: `cls` is a class definition.
+        let inst =
+            unsafe { cls.SpawnInstance(0) }.map_err(hresult("IWbemClassObject::SpawnInstance"))?;
+        put(&inst, props)?;
+        // SAFETY: `svc` and `inst` are live; the context is optional.
+        unsafe {
+            self.svc.PutInstance(
+                &inst,
+                WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_CREATE_ONLY.0),
+                self.ctx.as_ref(),
+                None,
+            )
+        }
+        .map_err(hresult("IWbemServices::PutInstance"))
+    }
+
+    /// Deletes the instance at `path` (its `__RELPATH`).
+    pub fn delete(&self, path: &str) -> Result<(), OsError> {
+        // SAFETY: `svc` is live; the BSTR outlives the call.
+        unsafe {
+            self.svc.DeleteInstance(
+                &BSTR::from(path),
+                Default::default(),
+                self.ctx.as_ref(),
+                None,
+            )
+        }
+        .map_err(hresult("IWbemServices::DeleteInstance"))
     }
 
     /// Runs a WQL query and returns `props` of every row, in order.
@@ -138,7 +245,7 @@ impl Wmi {
                 &BSTR::from("WQL"),
                 &BSTR::from(wql),
                 WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_FORWARD_ONLY.0 | WBEM_FLAG_RETURN_IMMEDIATELY.0),
-                None,
+                self.ctx.as_ref(),
             )
         }
         .map_err(hresult("IWbemServices::ExecQuery"))?;
@@ -205,22 +312,7 @@ impl Wmi {
                 // SAFETY: `sig` is the method's input signature class.
                 let inst = unsafe { sig.SpawnInstance(0) }
                     .map_err(hresult("IWbemClassObject::SpawnInstance"))?;
-                for (arg, value) in args {
-                    let v = match value {
-                        Value::Null => continue,
-                        Value::Bool(b) => VARIANT::from(*b),
-                        Value::Int(i) => VARIANT::from(i32::try_from(*i).map_err(|_| OsError {
-                            api: "IWbemClassObject::Put",
-                            code: 0x8004_1005, // WBEM_E_TYPE_MISMATCH
-                        })?),
-                        Value::Text(t) => VARIANT::from(BSTR::from(t.as_str())),
-                    };
-                    let key = wide(arg);
-                    // SAFETY: `key` is NUL-terminated; `v` outlives the call; type 0
-                    // means the property's declared type.
-                    unsafe { inst.Put(PCWSTR(key.as_ptr()), 0, &v, 0) }
-                        .map_err(hresult("IWbemClassObject::Put"))?;
-                }
+                put(&inst, args)?;
                 Some(inst)
             }
             None => None,
@@ -232,7 +324,7 @@ impl Wmi {
                 &BSTR::from(path),
                 &BSTR::from(method),
                 Default::default(),
-                None,
+                self.ctx.as_ref(),
                 inputs.as_ref(),
                 Some(&mut result),
                 None,

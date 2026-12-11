@@ -174,6 +174,70 @@ pub fn process_snapshot() -> Result<Option<Vec<SnapProc>>, OsError> {
     }
 }
 
+const SYSTEM_PROCESS_ID_INFORMATION: u32 = 88;
+
+#[repr(C)]
+struct ProcessIdInformation {
+    pid: usize,
+    length: u16,
+    maximum_length: u16,
+    buffer: *mut u16,
+}
+
+/// The image path of process `pid` in NT form (`\Device\HarddiskVolume3\...`),
+/// read without opening the process:
+/// `NtQuerySystemInformation(SystemProcessIdInformation)`. **(verify)** on
+/// the owner's build with `tools/m11-admin.ps1`.
+///
+/// Fallback when this returns None: `net.app_block` says it cannot find the
+/// app's file and changes nothing.
+pub fn image_path(pid: u32) -> Result<Option<String>, OsError> {
+    if !cfg!(feature = "undocumented") {
+        return Ok(None);
+    }
+    type Query = unsafe extern "system" fn(u32, *mut std::ffi::c_void, u32, *mut u32) -> i32;
+    // SAFETY: as in `process_snapshot`.
+    let module = unsafe { LoadLibraryExW(w!("ntdll.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+        .map_err(hresult("LoadLibraryExW"))?;
+    let Some(f) = lookup(module, s!("NtQuerySystemInformation")) else {
+        return Ok(None);
+    };
+    // SAFETY: as in `process_snapshot`.
+    let query = unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Query>(f) };
+    // Paths are at most 32767 UTF-16 units.
+    let mut name = vec![0u16; 1024];
+    loop {
+        let mut info = ProcessIdInformation {
+            pid: pid as usize,
+            length: 0,
+            maximum_length: (name.len() * 2).min(u16::MAX as usize) as u16,
+            buffer: name.as_mut_ptr(),
+        };
+        // SAFETY: `info` is the documented layout and its buffer holds
+        // `maximum_length` bytes for the call's duration.
+        let status = unsafe {
+            query(
+                SYSTEM_PROCESS_ID_INFORMATION,
+                (&mut info as *mut ProcessIdInformation).cast(),
+                std::mem::size_of::<ProcessIdInformation>() as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if status == STATUS_INFO_LENGTH_MISMATCH && name.len() < 32768 {
+            name.resize(
+                (usize::from(info.maximum_length) / 2 + 1).max(name.len() * 2),
+                0,
+            );
+            continue;
+        }
+        if status < 0 {
+            return Ok(None);
+        }
+        let n = (usize::from(info.length) / 2).min(name.len());
+        return Ok(Some(String::from_utf16_lossy(&name[..n])));
+    }
+}
+
 /// Walks the snapshot's linked entries; stops at the first malformed one.
 fn parse_process_times(raw: &[u8]) -> Vec<SnapProc> {
     let field = |at: usize| -> Option<u64> {
@@ -366,6 +430,15 @@ mod tests {
         let got = parse_process_times(&raw);
         assert_eq!((got.len(), got[0].pid, got[0].created), (1, 4, 11));
         assert!(parse_process_times(&[0u8; 10]).is_empty());
+    }
+
+    #[test]
+    fn reads_this_process_image_path() {
+        let p = image_path(std::process::id()).unwrap().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let name = exe.file_name().unwrap().to_string_lossy().to_string();
+        assert!(p.starts_with(r"\Device\"), "{p}");
+        assert!(p.ends_with(&name), "{p}");
     }
 
     #[test]

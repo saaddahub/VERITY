@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use verity_core::actions::{
-    settable_priority, ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, RegValue, StartupItem,
-    StartupPlace, Throttle,
+    settable_priority, ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, QosPolicy, RegValue,
+    StartupItem, StartupPlace, Throttle, MACHINE_KEYS,
 };
 use verity_core::OsError;
 use windows::core::{GUID, PCWSTR};
@@ -26,8 +26,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegEnumValueW, RegOpenKeyExW,
-    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_BINARY,
-    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
+    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ,
+    KEY_SET_VALUE, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::{
@@ -159,18 +159,14 @@ impl Drop for Key {
 
 /// None when the key does not exist.
 fn open_key(path: &str) -> Result<Option<Key>, OsError> {
+    open_key_in(HKEY_CURRENT_USER, path)
+}
+
+fn open_key_in(root: HKEY, path: &str) -> Result<Option<Key>, OsError> {
     let w = wide(path);
     let mut k = HKEY::default();
     // SAFETY: `w` is NUL-terminated; `k` is an out-parameter owned by `Key`.
-    let e = unsafe {
-        RegOpenKeyExW(
-            HKEY_CURRENT_USER,
-            PCWSTR(w.as_ptr()),
-            None,
-            KEY_READ,
-            &mut k,
-        )
-    };
+    let e = unsafe { RegOpenKeyExW(root, PCWSTR(w.as_ptr()), None, KEY_READ, &mut k) };
     if e == ERROR_FILE_NOT_FOUND {
         return Ok(None);
     }
@@ -225,6 +221,62 @@ fn read_value(key: &Key, name: &str) -> Result<Option<RegValue>, OsError> {
         }
         _ => RegValue::Binary(buf),
     }))
+}
+
+/// `machine_reg_*` touches only the keys in [`MACHINE_KEYS`] (CLAUDE.md:
+/// registry paths are constants, never client input).
+fn allowed_machine_key(key: &str) -> Result<(), OsError> {
+    if MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(key)) {
+        Ok(())
+    } else {
+        Err(OsError {
+            api: "machine registry allowlist",
+            code: ERROR_ACCESS_DENIED.0,
+        })
+    }
+}
+
+fn set_value(root: HKEY, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
+    let w = wide(key);
+    let mut k = HKEY::default();
+    // SAFETY: `w` is NUL-terminated; `k` is owned by `Key` below.
+    check("RegCreateKeyExW", unsafe {
+        RegCreateKeyExW(
+            root,
+            PCWSTR(w.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut k,
+            None,
+        )
+    })?;
+    let k = Key(k);
+    let (ty, data): (REG_VALUE_TYPE, Vec<u8>) = match v {
+        RegValue::Dword(d) => (REG_DWORD, d.to_le_bytes().to_vec()),
+        RegValue::Str(s) => (
+            REG_SZ,
+            wide(s).iter().flat_map(|u| u.to_le_bytes()).collect(),
+        ),
+        RegValue::Binary(b) => (REG_BINARY, b.clone()),
+    };
+    let n = wide(name);
+    // SAFETY: `n` is NUL-terminated and `data` is a live byte slice.
+    check("RegSetValueExW", unsafe {
+        RegSetValueExW(k.0, PCWSTR(n.as_ptr()), None, ty, Some(&data))
+    })
+}
+
+fn delete_value(root: HKEY, key: &str, name: &str) -> Result<(), OsError> {
+    let (k, n) = (wide(key), wide(name));
+    // SAFETY: both strings are NUL-terminated.
+    let e = unsafe { RegDeleteKeyValueW(root, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr())) };
+    if e == ERROR_FILE_NOT_FOUND {
+        return Ok(());
+    }
+    check("RegDeleteKeyValueW", e)
 }
 
 fn value_names(key: &Key) -> Result<Vec<String>, OsError> {
@@ -497,48 +549,49 @@ impl ActionSys for WinActionSys {
     }
 
     fn reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
-        let w = wide(key);
-        let mut k = HKEY::default();
-        // SAFETY: `w` is NUL-terminated; `k` is owned by `Key` below.
-        check("RegCreateKeyExW", unsafe {
-            RegCreateKeyExW(
-                HKEY_CURRENT_USER,
-                PCWSTR(w.as_ptr()),
-                None,
-                PCWSTR::null(),
-                REG_OPTION_NON_VOLATILE,
-                KEY_SET_VALUE,
-                None,
-                &mut k,
-                None,
-            )
-        })?;
-        let k = Key(k);
-        let (ty, data): (REG_VALUE_TYPE, Vec<u8>) = match v {
-            RegValue::Dword(d) => (REG_DWORD, d.to_le_bytes().to_vec()),
-            RegValue::Str(s) => (
-                REG_SZ,
-                wide(s).iter().flat_map(|u| u.to_le_bytes()).collect(),
-            ),
-            RegValue::Binary(b) => (REG_BINARY, b.clone()),
-        };
-        let n = wide(name);
-        // SAFETY: `n` is NUL-terminated and `data` is a live byte slice.
-        check("RegSetValueExW", unsafe {
-            RegSetValueExW(k.0, PCWSTR(n.as_ptr()), None, ty, Some(&data))
-        })
+        set_value(HKEY_CURRENT_USER, key, name, v)
     }
 
     fn reg_delete(&self, key: &str, name: &str) -> Result<(), OsError> {
-        let (k, n) = (wide(key), wide(name));
-        // SAFETY: both strings are NUL-terminated.
-        let e = unsafe {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr()))
-        };
-        if e == ERROR_FILE_NOT_FOUND {
-            return Ok(());
+        delete_value(HKEY_CURRENT_USER, key, name)
+    }
+
+    fn machine_reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError> {
+        allowed_machine_key(key)?;
+        match open_key_in(HKEY_LOCAL_MACHINE, key)? {
+            Some(k) => read_value(&k, name),
+            None => Ok(None),
         }
-        check("RegDeleteKeyValueW", e)
+    }
+
+    fn machine_reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
+        allowed_machine_key(key)?;
+        set_value(HKEY_LOCAL_MACHINE, key, name, v)
+    }
+
+    fn machine_reg_delete(&self, key: &str, name: &str) -> Result<(), OsError> {
+        allowed_machine_key(key)?;
+        delete_value(HKEY_LOCAL_MACHINE, key, name)
+    }
+
+    fn qos_policy(&self, name: &str) -> Result<Option<QosPolicy>, OsError> {
+        crate::netctl::qos_policy(name)
+    }
+
+    fn set_qos_policy(&self, name: &str, p: Option<&QosPolicy>) -> Result<(), OsError> {
+        crate::netctl::set_qos_policy(name, p)
+    }
+
+    fn fw_block(&self, name: &str) -> Result<Option<String>, OsError> {
+        crate::netctl::fw_block(name)
+    }
+
+    fn set_fw_block(&self, name: &str, app: Option<&str>) -> Result<(), OsError> {
+        crate::netctl::set_fw_block(name, app)
+    }
+
+    fn exe_path(&self, exe: &str) -> Result<Option<String>, OsError> {
+        crate::netctl::exe_path(exe)
     }
 
     fn startup_items(&self) -> Result<Vec<StartupItem>, OsError> {

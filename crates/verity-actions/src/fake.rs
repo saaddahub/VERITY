@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use verity_core::actions::{
     ActionSys, DisplayMode, JournalFilter, JournalRow, JournalState, JournalStore, NewJournalRow,
-    ProcError, ProcInfo, ProcKey, RegValue, StartupItem, Throttle,
+    ProcError, ProcInfo, ProcKey, QosPolicy, RegValue, StartupItem, Throttle,
 };
 use verity_core::OsError;
 
@@ -28,6 +28,10 @@ struct State {
     ifeo: HashMap<String, u32>,
     /// Priority class and memory priority per pid; Normal and 5 when unset.
     prio: HashMap<u32, (u32, u32)>,
+    machine_reg: HashMap<(String, String), RegValue>,
+    qos: HashMap<String, QosPolicy>,
+    fw: HashMap<String, String>,
+    paths: HashMap<String, String>,
 }
 
 #[derive(Default)]
@@ -76,6 +80,21 @@ impl FakeSys {
     }
     pub fn sets(&self, k: ProcKey) -> Vec<u32> {
         self.s().procs[&k.pid].2.clone()
+    }
+    pub fn add_path(&self, exe: &str, path: &str) {
+        self.s().paths.insert(exe.to_ascii_lowercase(), path.into());
+    }
+    pub fn machine_value(&self, key: &str, name: &str) -> Option<RegValue> {
+        self.s()
+            .machine_reg
+            .get(&(key.into(), name.into()))
+            .cloned()
+    }
+    pub fn qos(&self, name: &str) -> Option<QosPolicy> {
+        self.s().qos.get(name).cloned()
+    }
+    pub fn edit_qos(&self, name: &str, p: QosPolicy) {
+        self.s().qos.insert(name.into(), p);
     }
     pub fn set_efficiency(&self, e: Option<Vec<u32>>) {
         self.s().efficiency = e;
@@ -268,6 +287,46 @@ impl ActionSys for FakeSys {
     }
     fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError> {
         Ok(self.ifeo(exe))
+    }
+    fn machine_reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError> {
+        Ok(self
+            .s()
+            .machine_reg
+            .get(&(key.into(), name.into()))
+            .cloned())
+    }
+    fn machine_reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError> {
+        self.s()
+            .machine_reg
+            .insert((key.into(), name.into()), v.clone());
+        Ok(())
+    }
+    fn machine_reg_delete(&self, key: &str, name: &str) -> Result<(), OsError> {
+        self.s().machine_reg.remove(&(key.into(), name.into()));
+        Ok(())
+    }
+    fn qos_policy(&self, name: &str) -> Result<Option<QosPolicy>, OsError> {
+        Ok(self.s().qos.get(name).cloned())
+    }
+    fn set_qos_policy(&self, name: &str, p: Option<&QosPolicy>) -> Result<(), OsError> {
+        match p {
+            Some(p) => self.s().qos.insert(name.into(), p.clone()),
+            None => self.s().qos.remove(name),
+        };
+        Ok(())
+    }
+    fn fw_block(&self, name: &str) -> Result<Option<String>, OsError> {
+        Ok(self.s().fw.get(name).cloned())
+    }
+    fn set_fw_block(&self, name: &str, app: Option<&str>) -> Result<(), OsError> {
+        match app {
+            Some(a) => self.s().fw.insert(name.into(), a.into()),
+            None => self.s().fw.remove(name),
+        };
+        Ok(())
+    }
+    fn exe_path(&self, exe: &str) -> Result<Option<String>, OsError> {
+        Ok(self.s().paths.get(&exe.to_ascii_lowercase()).cloned())
     }
     fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError> {
         let key = exe.to_ascii_lowercase();

@@ -12,6 +12,7 @@ pub mod files;
 pub mod games;
 pub mod ifeo;
 pub mod memory;
+pub mod netctl;
 pub mod paths;
 pub mod pdh;
 pub mod pipe;

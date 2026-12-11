@@ -159,6 +159,43 @@ pub trait ActionSys: Send + Sync {
     fn ifeo_priority(&self, exe: &str) -> Result<Option<u32>, OsError>;
     /// Sets or (None) removes it; the exe name must be a bare file name.
     fn set_ifeo_priority(&self, exe: &str, class: Option<u32>) -> Result<(), OsError>;
+
+    /// Values under `HKEY_LOCAL_MACHINE\<key>`. Only keys on verity-sys's
+    /// compiled-in allowlist are touched; any other key is refused.
+    fn machine_reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError>;
+    fn machine_reg_set(&self, key: &str, name: &str, v: &RegValue) -> Result<(), OsError>;
+    fn machine_reg_delete(&self, key: &str, name: &str) -> Result<(), OsError>;
+
+    /// The policy-based QoS policy `name` in the persistent (`localhost`) store.
+    fn qos_policy(&self, name: &str) -> Result<Option<QosPolicy>, OsError>;
+    /// Creates the policy or, with None, removes it.
+    fn set_qos_policy(&self, name: &str, p: Option<&QosPolicy>) -> Result<(), OsError>;
+    /// The program blocked by Windows Firewall rules `<name> (in)` and
+    /// `<name> (out)`; None unless both exist.
+    fn fw_block(&self, name: &str) -> Result<Option<String>, OsError>;
+    /// Adds both block rules for `app` (a full path) or, with None, removes them.
+    fn set_fw_block(&self, name: &str, app: Option<&str>) -> Result<(), OsError>;
+    /// Full path of a running program with this file name, found without
+    /// opening any process. None when none is running.
+    fn exe_path(&self, exe: &str) -> Result<Option<String>, OsError>;
+}
+
+/// Delivery Optimization policy key (`net.do_background_limit`).
+pub const DO_POLICY_KEY: &str = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
+/// Where "Do not use NLA" lives (`net.qos_nla`, Microsoft KB 2733528).
+pub const TCPIP_QOS_KEY: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip\QoS";
+/// The only `HKEY_LOCAL_MACHINE` keys `machine_reg_*` may touch.
+pub const MACHINE_KEYS: [&str; 2] = [DO_POLICY_KEY, TCPIP_QOS_KEY];
+
+/// One QoS policy matching an app by its file name (outbound traffic only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QosPolicy {
+    /// File name like `app.exe`.
+    pub app: String,
+    /// DSCP value 0..=63 set on the app's outbound packets.
+    pub dscp: Option<u8>,
+    /// Upload limit in bits per second.
+    pub throttle_bps: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

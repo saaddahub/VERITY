@@ -56,4 +56,8 @@ features = [
     "Win32_System_Ioctl",
     "Win32_System_IO",
     "Win32_System_Services",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_WindowsFirewall",
+    "Win32_Networking_WinSock",
+    "Win32_NetworkManagement_Ndis",
 ]
