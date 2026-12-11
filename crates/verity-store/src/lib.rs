@@ -4,10 +4,12 @@ pub mod codec;
 pub mod events;
 pub mod games;
 pub mod journal;
+pub mod lab;
 pub mod rules;
 
 pub use events::{ScanSession, SessionBounds};
 pub use games::{GameRow, NewGame, SyncResult};
+pub use lab::{ExperimentRow, RunRow};
 pub use rules::RuleRow;
 
 use std::path::Path;
