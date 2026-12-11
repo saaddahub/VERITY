@@ -1,4 +1,18 @@
 import type { Latency } from "./network.ts";
+// Generated from the Rust types by `cargo test` (ts-rs): do not copy them here.
+import type { ActionInfo } from "./generated/ActionInfo.ts";
+import type { Profile } from "./generated/Profile.ts";
+import type { Mode } from "./generated/Mode.ts";
+import type { Metric } from "./generated/Metric.ts";
+import type { Verdict } from "./generated/Verdict.ts";
+import type { RunMetrics } from "./generated/RunMetrics.ts";
+import type { MetricResult } from "./generated/MetricResult.ts";
+import type { Outcome } from "./generated/Outcome.ts";
+export type { ActionInfo, Profile, Verdict, RunMetrics, MetricResult };
+export type LabMode = Mode;
+export type LabMetric = Metric;
+/** A finished experiment's stored result: the outcome plus when and by which version. */
+export type LabOutcome = Outcome & { finished_utc?: string; version?: string };
 // The app's only door to the service. Inside Tauri it calls the Rust commands;
 // in a plain browser (design preview only) it serves recorded sample data.
 
@@ -294,19 +308,6 @@ export interface Health {
 }
 
 /* ---------- Changes (docs/05-actions.md) ---------- */
-export interface ActionInfo {
-  id: string;
-  title: string;
-  scope: "session" | "persistent";
-  executor: "service" | "agent";
-  risk: "low" | "medium";
-  needs_reboot: boolean;
-  default_enabled: boolean;
-  what: string;
-  why: string;
-  downside: string;
-  undo: string;
-}
 export interface JournalRow {
   id: number;
   txn_id: string;
@@ -461,16 +462,6 @@ function coverArt(appid: string, kind: ArtKind): Promise<string | null> {
 
 /** Changes: per-user actions run in the app as the user; the journal lives in the service. */
 /** Which session actions run during a game session (docs/06-session-mode.md). */
-export interface Profile {
-  version: number;
-  capture_mode: string;
-  actions: Record<
-    string,
-    { enabled: boolean; params?: unknown; proven_by?: number }
-  >;
-  extra_exclusions: string[];
-  notes: string;
-}
 
 export const changes = {
   /** The default profile, used by every game without its own. */
@@ -498,46 +489,6 @@ export const changes = {
 };
 
 /** The Lab (docs/08-lab.md). Shapes follow verity-lab's serde output. */
-export type LabMode = "quick" | "rigorous" | "calibration";
-export type LabMetric =
-  "avg_fps" | "low1pct_fps" | "low01pct_fps" | "hitch_rate" | "pacing_spread";
-export type Verdict =
-  | "improves"
-  | "hurts"
-  | "no_measurable_effect"
-  | "inconclusive"
-  | "large_effect_likely";
-export interface RunMetrics {
-  avg_fps: number;
-  low_1pct_fps: number;
-  low_01pct_fps: number;
-  hitch_rate_per_min: number;
-  pacing_spread_ms: number;
-}
-export interface MetricResult {
-  metric: LabMetric;
-  a_mean: number;
-  b_mean: number;
-  diffs: number[];
-  change: number;
-  ci: [number, number];
-  p: number;
-  higher_is_better: boolean;
-}
-export interface LabOutcome {
-  analysis: {
-    verdict: Verdict;
-    better: boolean | null;
-    primary: MetricResult;
-    guardrails: MetricResult[];
-    blocks: number;
-    more_blocks: number | null;
-    guardrail_note: string | null;
-  };
-  noise: { cv: Partial<Record<LabMetric, number>>; runs: number } | null;
-  finished_utc?: string;
-  version?: string;
-}
 export interface LabRun {
   block: number;
   arm: "A" | "B";

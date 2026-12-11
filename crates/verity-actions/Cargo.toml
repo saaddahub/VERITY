@@ -11,5 +11,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+ts-rs.workspace = true
 verity-sys.workspace = true
 verity-store.workspace = true

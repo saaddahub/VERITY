@@ -20,6 +20,7 @@ const HITCH_FLOOR_PER_MIN: f64 = 1.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum Metric {
     AvgFps,
     Low1pctFps,
@@ -55,6 +56,7 @@ impl Metric {
 
 /// One run's metrics, from `03-telemetry.md`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct RunMetrics {
     pub avg_fps: f64,
     pub low_1pct_fps: f64,
@@ -77,6 +79,7 @@ impl RunMetrics {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum Verdict {
     Improves,
     Hurts,
@@ -89,6 +92,7 @@ pub enum Verdict {
 /// One metric across the blocks. `change` and `ci` are the relative change of
 /// the metric itself (B against A), so a hitch rate that falls is negative.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct MetricResult {
     pub metric: Metric,
     pub a_mean: f64,
@@ -133,6 +137,7 @@ impl MetricResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Analysis {
     pub verdict: Verdict,
     /// True for the "better" direction of a quick-mode large effect.
@@ -149,6 +154,7 @@ pub struct Analysis {
 /// Between-run variation of each metric for a game and scene, from an A/A
 /// calibration: coefficient of variation (sd / mean) of all valid runs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Noise {
     pub cv: BTreeMap<Metric, f64>,
     pub runs: usize,

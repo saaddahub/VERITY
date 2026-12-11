@@ -20,16 +20,19 @@ pub const SESSION_ACTIONS: [&str; 8] = [
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ActionSetting {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub params: Value,
     /// Experiment id when a Lab result enabled it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(type = "number", optional))]
     pub proven_by: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Profile {
     pub version: u32,
     pub capture_mode: String,

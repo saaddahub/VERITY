@@ -23,6 +23,8 @@ tracing-appender = "0.2"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "sync", "time", "macros", "process"] }
 windows-service = "0.8"
 rand_chacha = "0.9"
+# Test-only: writes the TypeScript types the app uses (docs/10-ui.md).
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
 
 # Keep the debug build cache small: line tables still give file:line in
 # backtraces for our crates; dependencies carry no debug info.

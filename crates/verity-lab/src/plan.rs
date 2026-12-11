@@ -16,6 +16,7 @@ pub enum Arm {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum Mode {
     Quick,
     Rigorous,
@@ -35,9 +36,11 @@ impl Mode {
 
 /// Fixed before the first run: no stopping early because the numbers look good.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Plan {
     pub mode: Mode,
     pub blocks: usize,
+    #[cfg_attr(test, ts(type = "number"))]
     pub seed: u64,
     pub threshold: f64,
     pub primary: Metric,
@@ -126,6 +129,7 @@ pub fn pairs(plan: &Plan, runs: &[Run]) -> Vec<(RunMetrics, RunMetrics)> {
 
 /// The finished experiment's result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Outcome {
     pub analysis: Analysis,
     /// Calibration only: the noise floor it measured.
