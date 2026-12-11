@@ -108,3 +108,24 @@ button.lab-row:focus-visible { outline: 2px solid var(--spot); outline-offset: -
 .lab-plot figcaption { color: var(--ink-3); font-size: 12px; margin-top: 4px; }
 .lab-foot { margin: 0; }
 .lab-run { grid-template-columns: 1fr auto; align-items: center; }
+
+/* First run */
+.welcome { display: grid; gap: 24px; max-width: 760px; }
+.welcome .verdict { display: block; }
+.welcome-steps { display: flex; gap: 8px; list-style: none; margin: 0; padding: 0; counter-reset: w; }
+.welcome-steps li {
+  counter-increment: w; color: var(--ink-3); font-size: 13px; padding: 6px 12px;
+  border: 1px solid var(--rule-soft); border-radius: 999px;
+}
+.welcome-steps li::before { content: counter(w) ". "; }
+.welcome-steps li[aria-current="step"] { color: var(--ink); border-color: var(--spot); }
+.welcome h1 { margin: 0 0 16px; outline: none; }
+.welcome .section-title { margin: 20px 0 6px; }
+.welcome p { max-width: 62ch; }
+.welcome-loop { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin: 0 0 20px; }
+.welcome-loop dt { font-weight: 600; margin-bottom: 4px; }
+.welcome-loop dd { margin: 0; color: var(--ink-2); }
+.welcome-list { margin: 0 0 20px; padding-left: 20px; }
+.welcome-actions { margin: 16px 0; }
+.welcome-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 900px) { .welcome-loop { grid-template-columns: 1fr; } }

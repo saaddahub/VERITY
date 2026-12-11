@@ -277,7 +277,7 @@ async fn net_live() -> Res<Value> {
 /// The Lab (docs/08-lab.md): the service validates every parameter.
 #[tauri::command]
 async fn lab_call(method: String, params: Value) -> Res<Value> {
-    const METHODS: [&str; 7] = [
+    const METHODS: [&str; 10] = [
         "lab.list",
         "lab.get",
         "lab.new",
@@ -285,9 +285,12 @@ async fn lab_call(method: String, params: Value) -> Res<Value> {
         "lab.abort",
         "lab.keep",
         "lab.plan",
+        "firstrun.get",
+        "firstrun.consent",
+        "firstrun.finish",
     ];
     if !METHODS.contains(&method.as_str()) {
-        return Err(format!("{method} is not a Lab method"));
+        return Err(format!("{method} cannot be called from here"));
     }
     call(&method, params).await
 }

@@ -570,6 +570,8 @@ const changeCatalog = [
     title: "Best performance power mode while you play",
     scope: "session",
     executor: "service",
+    what: "Sets the Windows power mode to Best performance for the session, only while plugged in.",
+    undo: "Your power mode is put back when the game closes.",
   },
   {
     id: "services.session_pause",
@@ -586,6 +588,8 @@ const changeCatalog = [
     title: "Efficiency mode for background apps",
     scope: "session",
     executor: "service",
+    what: "Marks background apps as efficiency-class (EcoQoS), the same as Task Manager's efficiency mode.",
+    undo: "Each app is put back when the game closes, unless it changed the setting itself.",
   },
   {
     id: "gpu.preference",
@@ -1020,6 +1024,11 @@ function labPreview(args?: Record<string, unknown>): unknown {
     verdict: e.result?.analysis.verdict ?? null,
     created_utc: e.created_utc,
   });
+  if (method === "firstrun.get")
+    return { done: !location.hash.startsWith("#welcome"), consent: null };
+  if (method === "firstrun.consent")
+    return { status: { state: "idle", enabled: params.accept }, notices: [] };
+  if (method === "firstrun.finish") return { done: true };
   if (method === "lab.list") return [labActive, labDone].map(row);
   if (method === "lab.plan") return { calibration_id: null, blocks: null };
   if (method === "lab.start") {

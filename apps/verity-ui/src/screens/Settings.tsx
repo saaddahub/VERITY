@@ -168,7 +168,8 @@ export function Settings({ data }: { data: Data }) {
               </div>
               <div className="chg-what">
                 Records every game you play and makes the changes chosen on the
-                Changes screen while it runs, then puts them back.
+                Changes screen while it runs, then puts them back.{" "}
+                <a href="#welcome/consent">What it changes</a>
               </div>
             </div>
             <div className="chg-act">

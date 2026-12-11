@@ -622,6 +622,13 @@ export interface NewExperiment {
 }
 const labCall = <T>(method: string, params: Record<string, unknown> = {}) =>
   invoke<T>("lab_call", { method, params });
+/** First run (docs/10-ui.md): done, and the Session Mode consent answer. */
+export const firstRun = {
+  get: () => labCall<{ done: boolean; consent: string | null }>("firstrun.get"),
+  consent: (accept: boolean) =>
+    labCall<SessionStatus>("firstrun.consent", { accept }),
+  finish: () => labCall<{ done: boolean }>("firstrun.finish"),
+};
 export const lab = {
   list: () => labCall<ExperimentRow[]>("lab.list"),
   get: (id: number) => labCall<Experiment>("lab.get", { id }),
