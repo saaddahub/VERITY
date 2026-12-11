@@ -2,6 +2,31 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-11 — M6 UI: first run, generated types, long sessions
+
+- **Session Mode is off until the user agrees.** It used to default to on.
+  The first-run flow (`#welcome`: the loop, a real games and Doctor scan, the
+  consent screen listing each default-on session action with its undo, then
+  "play something") records the answer as `session_mode.consent`
+  ("accepted <utc>" or "declined <utc>") and `first_run.done`. Settings links
+  back to the consent screen. The admin tests turn Session Mode on themselves,
+  so they are unaffected.
+- **TypeScript types generated with ts-rs**, as a test-only dependency (no
+  cost in the shipped binaries): `cargo test` writes
+  `apps/verity-ui/src/generated/` for the types that are Rust structs (lab
+  results, profiles, the action catalog). `api.ts` imports them, and
+  `tools/check.ps1` fails if the files differ from what is committed. The
+  first run already caught a drift: `Profile.strict_passive` was missing in
+  the app. Most service replies are built with `json!` rather than structs,
+  so their types stay hand-written; moving them to structs is future work.
+  u64 fields that hold small values are typed `number` (`#[ts(type)]`);
+  the Lab seed can exceed 2^53 and loses precision in the app (display only).
+- **3-hour timeline**: measured in the browser with 1.55 million frames
+  (3 h at 144 FPS): 48 MB of JSON parses in 90 ms and one min/max pass per
+  pixel column takes 22 ms. The chart redid that pass on every animation
+  frame and resize; it now runs once per width, so redraws cost the column
+  count. Frames still load whole rather than in chunks (one load per open).
+
 ## 2026-12-11 — M7 The Lab: what was built and where it differs from the spec
 
 Built: `verity-lab` (statistics, plan, verdicts), stored experiments and runs,

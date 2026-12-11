@@ -111,6 +111,10 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.78% with the window open. Service game check runs every 5 s; audio
   sessions are listed only during a session; the page stops polling while
   minimised. Measurements in `docs/notes/decisions.md`.
+- **M6 finished in code** (2026-12-11): first-run flow with Session Mode
+  consent (Session Mode is now off until accepted), ts-rs generated types
+  (`cargo test` writes `apps/verity-ui/src/generated`), faster long-session
+  timeline. Real-app checks pending (tray, panic, fresh first run).
 - **M7 The Lab built** (2026-12-11): `verity-lab` statistics with simulation
   tests, stored experiments, `lab.*` service methods, the Lab screen, Doctor
   stops suggesting what the Lab rejected. Admin checks pending

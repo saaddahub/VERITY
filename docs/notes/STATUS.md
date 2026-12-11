@@ -220,6 +220,22 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
 
+## M6 — UI: built, real-app checks pending (2026-12-11)
+
+**Works**
+- Every screen runs against the service; the Lab is in too (M7).
+- First run: loop, scan, Session Mode consent (recorded with the time),
+  "play something". Checked in the browser preview with the keyboard only.
+- TypeScript types for Rust structs are generated (ts-rs); drift fails
+  `tools\check.ps1`.
+- 1366×768: Home, Sessions, Lab and first run fit. Text contrast: every
+  token pair passes WCAG AA (lowest 4.6:1, `--ink-3` on raised panels).
+- Timeline on a 3-hour session: see `docs/notes/decisions.md` (M6).
+
+**Pending (owner)**
+- In the real app: first run on a fresh data folder; closing the window
+  leaves the tray running; panic from the tray and the hotkey.
+
 ## M7 — The Lab: built, admin checks pending (2026-12-11)
 
 **Works (tests pass)**
