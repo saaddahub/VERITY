@@ -76,7 +76,7 @@
 /* Long names and paths wrap instead of being cut off: the full value must stay readable. */
 .iname .plain, .iname .folder { font-weight: 600; overflow-wrap: anywhere; justify-self: start; text-align: left; }
 .iname .folder { color: var(--ink); }
-.iname .folder:hover { color: var(--spot); text-decoration-color: currentColor; }
+.iname .folder:hover { color: var(--spot-text); text-decoration-color: currentColor; }
 .isub { color: var(--ink-3); font-size: 12px; overflow-wrap: anywhere; }
 .isize { text-align: right; font-size: 14px; color: var(--ink); white-space: nowrap; }
 .type-row { grid-template-columns: 26px minmax(0, 1.6fr) minmax(90px, 1fr) 84px 48px; }

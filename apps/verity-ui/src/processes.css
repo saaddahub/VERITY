@@ -39,7 +39,7 @@
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--spot);
+  color: var(--spot-text);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spot) 50%, transparent);
 }
 .proc-paused {

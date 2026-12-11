@@ -14,10 +14,14 @@
   --ok: #34d399;
   --look: #fbbf24;
   --fix: #f87171;
-  /* Verity violet: selection and primary actions */
-  --spot: #8b7dff;
-  --spot-hover: #a397ff;
-  --spot-ink: #0d0b1f;
+  /* Verity red: selection and primary actions. Fills carry white text
+     (#dc2626: 4.8:1); --spot-text is the lighter red for text on the dark
+     ground (7:1 on --ground). */
+  --spot: #dc2626;
+  --spot-hover: #e5383b;
+  --spot-ink: #ffffff;
+  --spot-text: #ff7a7a;
+  --spot-text-hover: #ffa3a3;
 
   --text: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --head: "Inter Variable", "Segoe UI", system-ui, sans-serif;
@@ -247,8 +251,8 @@ button.chip[disabled] { opacity: 0.5; cursor: not-allowed; background: none; }
 .btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--rule); }
 .btn.ghost:hover { background: var(--sheet); }
 .btn[disabled] { opacity: 0.45; cursor: not-allowed; transform: none; }
-.link { all: unset; cursor: pointer; color: var(--spot); font-weight: 600; font-size: 13px; }
-.link:hover { color: var(--spot-hover); text-decoration: underline; text-underline-offset: 3px; }
+.link { all: unset; cursor: pointer; color: var(--spot-text); font-weight: 600; font-size: 13px; }
+.link:hover { color: var(--spot-text-hover); text-decoration: underline; text-underline-offset: 3px; }
 
 .pill {
   display: inline-flex;

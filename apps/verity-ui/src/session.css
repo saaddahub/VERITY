@@ -18,7 +18,7 @@ kbd {
 .link {
   all: unset;
   cursor: pointer;
-  color: var(--spot);
+  color: var(--spot-text);
   font-weight: 600;
   text-decoration: underline 1px transparent;
   text-underline-offset: 3px;
