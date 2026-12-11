@@ -923,6 +923,12 @@ export async function preview<T>(
     ],
   };
   if (cmd === "net_live") return netLive() as T;
+  if (cmd === "startup_get") return false as T;
+  if (cmd === "startup_set") return Boolean(args?.on) as T;
+  if (cmd === "settings_export")
+    return "C:\\Users\\you\\Downloads\\verity-settings.json" as T;
+  if (cmd === "net_test")
+    return { sent: 40, lost: 0, median_ms: 3, p95_ms: 6, jitter_ms: 1.2 } as T;
   if (cmd === "topology_get") return topology as T;
   if (cmd === "processes_live")
     return { processes: liveProcs(), logical: 12 } as T;

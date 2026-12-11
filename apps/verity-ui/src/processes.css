@@ -199,7 +199,7 @@
 /* ---------- Network screen ---------- */
 .net-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, 110px);
+  grid-template-columns: minmax(0, 1fr) repeat(3, 110px) 190px;
   gap: 16px;
   align-items: center;
   padding: 10px 20px;
@@ -217,9 +217,45 @@
 .net-total {
   color: var(--ink-2);
 }
+.net-level {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.net-level select {
+  width: 108px;
+}
+.net-kb {
+  width: 76px;
+}
+.net-test {
+  padding: 16px 20px;
+}
+.net-test p {
+  margin: 12px 0 0;
+  max-width: 68ch;
+}
+.net-test > p:first-child {
+  margin: 0 0 12px;
+}
+.net-results {
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.net-results th,
+.net-results td {
+  padding: 6px 16px 6px 0;
+  text-align: right;
+}
+.net-results th[scope="row"],
+.net-results thead th:first-child {
+  text-align: left;
+}
 @container sheet (max-width: 560px) {
   .net-row {
-    grid-template-columns: minmax(0, 1fr) 96px 96px;
+    grid-template-columns: minmax(0, 1fr) 96px 96px 120px;
   }
   .net-row.head {
     display: none;

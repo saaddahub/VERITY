@@ -1,3 +1,4 @@
+import type { Latency } from "./network.ts";
 // The app's only door to the service. Inside Tauri it calls the Rust commands;
 // in a plain browser (design preview only) it serves recorded sample data.
 
@@ -577,6 +578,8 @@ export interface NetLive {
 }
 export const network = {
   live: () => invoke<NetLive>("net_live"),
+  /** Router latency over about 10 s. */
+  test: () => invoke<Latency>("net_test"),
 };
 
 export interface AvProduct {

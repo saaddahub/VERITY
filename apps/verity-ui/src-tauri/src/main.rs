@@ -273,6 +273,12 @@ async fn net_live() -> Res<Value> {
     call("net.live", json!({})).await
 }
 
+/// Router latency over about 10 s (docs/13-network.md, "Network test").
+#[tauri::command]
+async fn net_test() -> Res<Value> {
+    call("net.test", json!({})).await
+}
+
 #[tauri::command]
 async fn rules_list() -> Res<Value> {
     call("rules.list", json!({})).await
@@ -561,6 +567,7 @@ fn main() {
             rules_enable,
             rules_delete,
             net_live,
+            net_test,
             games_list,
             games_scan,
             games_add,
