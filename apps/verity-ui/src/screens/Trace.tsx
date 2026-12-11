@@ -19,12 +19,23 @@ const rowsFor = (lanes: number) => (lanes ? lanes + 1 : 0);
 /** One shared empty list: a fresh `[]` per render would restart the drawing effect on every poll. */
 const NO_LANES: Lane[] = [];
 
-const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const css = (name: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** Frame time over the recording: the line is min/max per pixel column so a
  *  3-hour session draws as fast as a 30-second one; stutters are amber ticks
  *  on a rail beneath. */
-export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { data: TraceData; hitches: HitchGroup[]; lanes?: Lane[]; freq?: number }) {
+export function Trace({
+  data,
+  hitches,
+  lanes = NO_LANES,
+  freq = 10_000_000,
+}: {
+  data: TraceData;
+  hitches: HitchGroup[];
+  lanes?: Lane[];
+  freq?: number;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { top, worst } = useMemo(() => yScale(data.ms), [data]);
 
@@ -32,6 +43,35 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
     const el = canvas.current;
     if (!el) return;
     let reveal = 1;
+    // Elapsed time per frame and the per-column min/max are computed once
+    // (and again only on a width change), so animation and resize redraws
+    // cost the column count, not the frame count (1.5M frames in 3 hours).
+    const n = data.ms.length;
+    const t: number[] = new Array(n);
+    let acc = 0;
+    for (let i = 0; i < n; i++) {
+      t[i] = acc;
+      acc += data.ms[i] ?? 0;
+    }
+    const total = acc || 1;
+    let colsFor = -1;
+    let lo = new Float32Array(0);
+    let hi = new Float32Array(0);
+    const columns = (plotW: number) => {
+      const w = Math.max(1, Math.floor(plotW));
+      if (w === colsFor) return;
+      colsFor = w;
+      lo = new Float32Array(w).fill(Infinity);
+      hi = new Float32Array(w).fill(-Infinity);
+      for (let i = 0; i < n; i++) {
+        const m = data.ms[i];
+        if (m === null) continue;
+        const c = Math.floor((t[i] / total) * plotW);
+        if (c >= w) break;
+        if (m < lo[c]) lo[c] = m;
+        if (m > hi[c]) hi[c] = m;
+      }
+    };
     const draw = () => {
       const dpr = window.devicePixelRatio || 1;
       const w = el.clientWidth;
@@ -43,16 +83,7 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, w, h);
 
-      const n = data.ms.length;
       if (n < 2) return;
-      // x axis: elapsed time from summed frame times (consecutive frames).
-      const t: number[] = new Array(n);
-      let acc = 0;
-      for (let i = 0; i < n; i++) {
-        t[i] = acc;
-        acc += data.ms[i] ?? 0;
-      }
-      const total = acc || 1;
       // Labels sit above their rows, so the plot always keeps the full width.
       const left = 44;
       const rows = rowsFor(lanes.length);
@@ -79,17 +110,8 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
       }
 
       // the line, min/max per pixel column, revealed left to right
-      const cols = Math.max(1, Math.floor(plotW * reveal));
-      const lo = new Float32Array(cols).fill(Infinity);
-      const hi = new Float32Array(cols).fill(-Infinity);
-      for (let i = 0; i < n; i++) {
-        const m = data.ms[i];
-        if (m === null) continue;
-        const c = Math.floor(((t[i] / total) * plotW));
-        if (c >= cols) break;
-        if (m < lo[c]) lo[c] = m;
-        if (m > hi[c]) hi[c] = m;
-      }
+      columns(plotW);
+      const cols = Math.max(1, Math.min(lo.length, Math.floor(plotW * reveal)));
       g.strokeStyle = css("--ink-2");
       g.lineWidth = 1.25;
       g.beginPath();
@@ -140,7 +162,9 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
       // Position of a QPC time: the next frame's place, stepped back by the gap to it.
       const qpcX = (q: number) => {
         const i = findIndex(q);
-        return x(Math.max(0, t[i] - (Math.max(0, data.qpc[i] - q) / freq) * 1000));
+        return x(
+          Math.max(0, t[i] - (Math.max(0, data.qpc[i] - q) / freq) * 1000),
+        );
       };
       lanes.forEach((lane, i) => {
         const ly = rowY(i + 1);
@@ -156,7 +180,12 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
           const a = qpcX(e.qpc);
           if (a > left + cols) continue;
           const b = e.ticks > 0 ? qpcX(e.qpc + e.ticks) : a;
-          g.fillRect(Math.round(a), ly + 13, Math.max(2, Math.round(b - a)), 10);
+          g.fillRect(
+            Math.round(a),
+            ly + 13,
+            Math.max(2, Math.round(b - a)),
+            10,
+          );
         }
       });
     };
@@ -189,7 +218,11 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
       <canvas
         ref={canvas}
         className="trace-canvas"
-        style={lanes.length ? { height: 330 + rowsFor(lanes.length) * LANE_H } : undefined}
+        style={
+          lanes.length
+            ? { height: 330 + rowsFor(lanes.length) * LANE_H }
+            : undefined
+        }
         role="img"
         aria-label={
           lanes.length
@@ -199,7 +232,8 @@ export function Trace({ data, hitches, lanes = NO_LANES, freq = 10_000_000 }: { 
       />
       {cut && (
         <p className="hint">
-          Frames slower than {Math.round(top)} ms run off the top of the chart. The slowest took {duration(worst)}.
+          Frames slower than {Math.round(top)} ms run off the top of the chart.
+          The slowest took {duration(worst)}.
         </p>
       )}
     </>
