@@ -5,3 +5,5 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+serde.workspace = true
+rand_chacha.workspace = true
