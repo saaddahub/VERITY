@@ -274,6 +274,24 @@ async fn net_live() -> Res<Value> {
     call("net.live", json!({})).await
 }
 
+/// The Lab (docs/08-lab.md): the service validates every parameter.
+#[tauri::command]
+async fn lab_call(method: String, params: Value) -> Res<Value> {
+    const METHODS: [&str; 7] = [
+        "lab.list",
+        "lab.get",
+        "lab.new",
+        "lab.start",
+        "lab.abort",
+        "lab.keep",
+        "lab.plan",
+    ];
+    if !METHODS.contains(&method.as_str()) {
+        return Err(format!("{method} is not a Lab method"));
+    }
+    call(&method, params).await
+}
+
 /// Router latency over about 10 s (docs/13-network.md, "Network test").
 #[tauri::command]
 async fn net_test() -> Res<Value> {
@@ -579,6 +597,7 @@ fn main() {
             rules_delete,
             net_live,
             net_test,
+            lab_call,
             games_list,
             games_scan,
             games_add,

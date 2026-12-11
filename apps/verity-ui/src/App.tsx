@@ -19,6 +19,7 @@ import { Security } from "./screens/Security.tsx";
 import { Processes } from "./screens/Processes.tsx";
 import { Network } from "./screens/Network.tsx";
 import { Settings } from "./screens/Settings.tsx";
+import { Lab } from "./screens/Lab.tsx";
 
 export type Page =
   | { name: "checkup" }
@@ -30,7 +31,8 @@ export type Page =
   | { name: "security" }
   | { name: "processes" }
   | { name: "network" }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "lab"; id?: number };
 
 export interface Data {
   service: ServiceState | null;
@@ -76,6 +78,8 @@ export function App() {
       else if (name === "processes") setPageState({ name });
       else if (name === "network") setPageState({ name });
       else if (name === "settings") setPageState({ name });
+      else if (name === "lab")
+        setPageState({ name, id: id ? Number(id) : undefined });
       else setPageState({ name: "checkup" });
     };
     read();
@@ -197,6 +201,7 @@ export function App() {
     { page: "processes", label: "Processes", icon: "processes" },
     { page: "network", label: "Network", icon: "network" },
     { page: "changes", label: "Changes", icon: "changes" },
+    { page: "lab", label: "Lab", icon: "lab" },
     { page: "settings", label: "Settings", icon: "settings" },
   ];
   const live =
@@ -245,6 +250,7 @@ export function App() {
           {page.name === "processes" && <Processes data={data} />}
           {page.name === "network" && <Network data={data} />}
           {page.name === "settings" && <Settings data={data} />}
+          {page.name === "lab" && <Lab data={data} id={page.id} />}
         </div>
       </main>
       <Toasts

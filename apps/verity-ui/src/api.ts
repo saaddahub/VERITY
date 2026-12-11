@@ -497,6 +497,146 @@ export const changes = {
   undoAll: () => invoke<unknown>("changes_undo_all"),
 };
 
+/** The Lab (docs/08-lab.md). Shapes follow verity-lab's serde output. */
+export type LabMode = "quick" | "rigorous" | "calibration";
+export type LabMetric =
+  "avg_fps" | "low1pct_fps" | "low01pct_fps" | "hitch_rate" | "pacing_spread";
+export type Verdict =
+  | "improves"
+  | "hurts"
+  | "no_measurable_effect"
+  | "inconclusive"
+  | "large_effect_likely";
+export interface RunMetrics {
+  avg_fps: number;
+  low_1pct_fps: number;
+  low_01pct_fps: number;
+  hitch_rate_per_min: number;
+  pacing_spread_ms: number;
+}
+export interface MetricResult {
+  metric: LabMetric;
+  a_mean: number;
+  b_mean: number;
+  diffs: number[];
+  change: number;
+  ci: [number, number];
+  p: number;
+  higher_is_better: boolean;
+}
+export interface LabOutcome {
+  analysis: {
+    verdict: Verdict;
+    better: boolean | null;
+    primary: MetricResult;
+    guardrails: MetricResult[];
+    blocks: number;
+    more_blocks: number | null;
+    guardrail_note: string | null;
+  };
+  noise: { cv: Partial<Record<LabMetric, number>>; runs: number } | null;
+  finished_utc?: string;
+  version?: string;
+}
+export interface LabRun {
+  block: number;
+  arm: "A" | "B";
+  valid: boolean;
+  invalid_reason: string | null;
+  metrics: RunMetrics | null;
+  session_id: number | null;
+}
+export type LabStep =
+  | { kind: "practice"; text: string }
+  | {
+      kind: "run";
+      index: number;
+      total: number;
+      block: number;
+      arm: "A" | "B";
+      change_on: boolean;
+      repeat_reason: string | null;
+      text: string;
+    }
+  | { kind: "done" | "aborted" | "analyzing" };
+export interface Experiment {
+  id: number;
+  game_id: number;
+  name: string;
+  action_id: string;
+  status: "created" | "running" | "done" | "aborted";
+  created_utc: string;
+  protocol: {
+    plan: {
+      mode: LabMode;
+      blocks: number;
+      seed: number;
+      threshold: number;
+      primary: LabMetric;
+    };
+    kind: "guided" | "benchmark";
+    scene: string;
+    warmup_s: number;
+    measure_s: number;
+    settle_s: number;
+  };
+  runs: LabRun[];
+  planned_runs: number;
+  step: LabStep;
+  running: {
+    phase: "practice" | "settling" | "warmup" | "measuring";
+    elapsed_s: number;
+    total_s: number;
+  } | null;
+  last:
+    | { error: string }
+    | { practice: true }
+    | {
+        valid: boolean;
+        reason: string | null;
+        metrics: RunMetrics;
+        session_id: number | null;
+      }
+    | null;
+  result: LabOutcome | null;
+}
+export interface ExperimentRow {
+  id: number;
+  game_id: number;
+  game: string | null;
+  name: string;
+  action_id: string;
+  mode: LabMode | null;
+  scene: string | null;
+  status: Experiment["status"];
+  verdict: Verdict | null;
+  created_utc: string;
+}
+export interface NewExperiment {
+  game_id: number;
+  action_id?: string;
+  manual?: string;
+  mode: LabMode;
+  protocol: "guided" | "benchmark";
+  scene: string;
+}
+const labCall = <T>(method: string, params: Record<string, unknown> = {}) =>
+  invoke<T>("lab_call", { method, params });
+export const lab = {
+  list: () => labCall<ExperimentRow[]>("lab.list"),
+  get: (id: number) => labCall<Experiment>("lab.get", { id }),
+  create: (e: NewExperiment) => labCall<Experiment>("lab.new", { ...e }),
+  start: (id: number) =>
+    labCall<{ started: boolean; practice: boolean }>("lab.start", { id }),
+  abort: (id: number) => labCall<Experiment>("lab.abort", { id }),
+  keep: (id: number) => labCall<{ kept: string }>("lab.keep", { id }),
+  plan: (game_id: number, scene: string) =>
+    labCall<{ calibration_id: number | null; blocks: number | null }>(
+      "lab.plan",
+      { game_id, scene },
+    ),
+};
+
 /** The Settings screen's app-side parts; the rest goes through the service. */
 export interface SettingsFile {
   verity_settings: 1;

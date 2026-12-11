@@ -91,6 +91,7 @@ export type IconName =
   | "processes"
   | "network"
   | "settings"
+  | "lab"
   | "refresh"
   | "download"
   | "stop"
@@ -117,6 +118,7 @@ export function Icon({ name }: { name: IconName }) {
     processes:
       "M6.5 5.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM8.5 8.5h3v3h-3zM8 3v2.5M12 3v2.5M8 14.5V17M12 14.5V17M3 8h2.5M3 12h2.5M14.5 8H17M14.5 12H17",
     network: "M6 15V9M10 15V5M14 15v-4M4 17h12",
+    lab: "M8 3.5h4M8.75 3.5v4.75L4.6 14.9a1 1 0 0 0 .85 1.6h9.1a1 1 0 0 0 .85-1.6L11.25 8.25V3.5M6.5 12.5h7",
     settings:
       "M4 6.5h6M14 6.5h2M4 13.5h2M10 13.5h6M12 4.5v4M8 11.5v4",
     security:

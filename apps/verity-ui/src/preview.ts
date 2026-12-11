@@ -3,6 +3,8 @@
 // Never used inside the app.
 
 import type {
+  Experiment,
+  LabRun,
   Folder,
   Game,
   JunkCategory,
@@ -867,6 +869,192 @@ function netLive(): NetLive {
   };
 }
 
+/* Lab samples: one finished rigorous experiment, one waiting for its next run. */
+const labRun = (
+  block: number,
+  arm: "A" | "B",
+  low: number,
+  valid = true,
+): LabRun => ({
+  block,
+  arm,
+  valid,
+  invalid_reason: valid ? null : "the charger was plugged in or pulled out",
+  metrics: {
+    avg_fps: low * 1.42,
+    low_1pct_fps: low,
+    low_01pct_fps: low * 0.8,
+    hitch_rate_per_min: 1.4,
+    pacing_spread_ms: 2.1,
+  },
+  session_id: null,
+});
+const labPairs: [number, number][] = [
+  [98.2, 106.1],
+  [101.4, 108.9],
+  [97.0, 104.2],
+  [99.8, 109.3],
+  [100.6, 107.0],
+  [96.9, 105.5],
+];
+const labDiffs = labPairs.map(([a, b]) => (b - a) / a);
+const labMean = labDiffs.reduce((s, d) => s + d, 0) / labDiffs.length;
+const labDone: Experiment = {
+  id: 2,
+  game_id: 1,
+  name: "Background apps on efficiency cores",
+  action_id: "sched.background_cpusets",
+  status: "done",
+  created_utc: "2026-12-10T19:02:11Z",
+  protocol: {
+    plan: {
+      mode: "rigorous",
+      blocks: 6,
+      seed: 9081726354,
+      threshold: 0.03,
+      primary: "low1pct_fps",
+    },
+    kind: "guided",
+    scene: "Market loop",
+    warmup_s: 30,
+    measure_s: 90,
+    settle_s: 10,
+  },
+  runs: [
+    ...labPairs.flatMap(([a, b], i) => [labRun(i, "A", a), labRun(i, "B", b)]),
+    labRun(3, "B", 90, false),
+  ],
+  planned_runs: 12,
+  step: { kind: "done" },
+  running: null,
+  last: null,
+  result: {
+    analysis: {
+      verdict: "improves",
+      better: null,
+      primary: {
+        metric: "low1pct_fps",
+        a_mean: 98.98,
+        b_mean: 106.83,
+        diffs: labDiffs,
+        change: labMean,
+        ci: [labMean - 0.011, labMean + 0.011],
+        p: 0.031,
+        higher_is_better: true,
+      },
+      guardrails: [
+        {
+          metric: "avg_fps",
+          a_mean: 140.6,
+          b_mean: 141.2,
+          diffs: [],
+          change: 0.004,
+          ci: [-0.006, 0.014],
+          p: 0.56,
+          higher_is_better: true,
+        },
+        {
+          metric: "hitch_rate",
+          a_mean: 1.5,
+          b_mean: 1.2,
+          diffs: [],
+          change: -0.2,
+          ci: [-0.45, 0.05],
+          p: 0.16,
+          higher_is_better: false,
+        },
+      ],
+      blocks: 6,
+      more_blocks: null,
+      guardrail_note: null,
+    },
+    noise: null,
+    finished_utc: "2026-12-10T19:41:55Z",
+    version: "0.1.0",
+  },
+};
+const labActive: Experiment = {
+  ...labDone,
+  id: 3,
+  name: "In-game overlay off",
+  action_id: "manual",
+  status: "running",
+  created_utc: "2026-12-11T18:20:00Z",
+  protocol: {
+    ...labDone.protocol,
+    plan: { ...labDone.protocol.plan, mode: "quick", blocks: 3 },
+  },
+  runs: [labRun(0, "B", 101), labRun(0, "A", 99)],
+  planned_runs: 6,
+  step: {
+    kind: "run",
+    index: 3,
+    total: 6,
+    block: 2,
+    arm: "A",
+    change_on: false,
+    repeat_reason: null,
+    text: "Run 3 of 6. Turn your change off (back to how it was). Press Start, switch to the game within 10 seconds and play your route.",
+  },
+  last: {
+    valid: true,
+    reason: null,
+    metrics: labRun(0, "A", 99).metrics!,
+    session_id: null,
+  },
+  result: null,
+};
+let labStarted: number | null = null;
+function labPreview(args?: Record<string, unknown>): unknown {
+  const method = String(args?.method);
+  const params = (args?.params ?? {}) as Record<string, unknown>;
+  const row = (e: Experiment) => ({
+    id: e.id,
+    game_id: e.game_id,
+    game: games.find((g) => g.id === e.game_id)?.name ?? null,
+    name: e.name,
+    action_id: e.action_id,
+    mode: e.protocol.plan.mode,
+    scene: e.protocol.scene,
+    status: e.status,
+    verdict: e.result?.analysis.verdict ?? null,
+    created_utc: e.created_utc,
+  });
+  if (method === "lab.list") return [labActive, labDone].map(row);
+  if (method === "lab.plan") return { calibration_id: null, blocks: null };
+  if (method === "lab.start") {
+    labStarted = Date.now();
+    return { started: true, practice: false };
+  }
+  if (method === "lab.keep") return { kept: labDone.action_id };
+  if (method === "lab.new")
+    return {
+      ...labActive,
+      id: 4,
+      status: "created",
+      runs: [],
+      step: {
+        kind: "practice",
+        text: "Practice run: press Start, switch to the game and play your route. It is not counted; it warms up the game and you.",
+      },
+    };
+  if (Number(params.id) === 3) {
+    const elapsed = labStarted ? (Date.now() - labStarted) / 1000 : null;
+    if (elapsed !== null && elapsed < 130)
+      return {
+        ...labActive,
+        running: {
+          phase:
+            elapsed < 10 ? "settling" : elapsed < 40 ? "warmup" : "measuring",
+          elapsed_s: elapsed,
+          total_s: 130,
+        },
+      };
+    return labActive;
+  }
+  return labDone;
+}
+
 export async function preview<T>(
   cmd: string,
   args?: Record<string, unknown>,
@@ -923,6 +1111,7 @@ export async function preview<T>(
     ],
   };
   if (cmd === "net_live") return netLive() as T;
+  if (cmd === "lab_call") return labPreview(args) as T;
   if (cmd === "startup_get") return false as T;
   if (cmd === "startup_set") return Boolean(args?.on) as T;
   if (cmd === "settings_export")
