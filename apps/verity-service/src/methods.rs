@@ -931,6 +931,10 @@ impl Service {
                     .map_err(internal)
                     .and_then(|r| r.map_err(internal))
             }
+            "net.test" => tokio::task::spawn_blocking(crate::net::test)
+                .await
+                .map_err(internal)
+                .and_then(|r| r.map_err(internal)),
             "rules.list" => self.rules_list(None),
             "rules.get" => params::<IdParams>(p).and_then(|i| self.rules_list(Some(i.id))),
             "rules.set" => {

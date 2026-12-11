@@ -149,3 +149,67 @@ impl NetMeter {
         }))
     }
 }
+
+/// Echoes sent per network test phase, one every [`TEST_GAP`] (10 s).
+const TEST_COUNT: u32 = 40;
+const TEST_GAP: Duration = Duration::from_millis(250);
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Latency {
+    sent: usize,
+    lost: usize,
+    median_ms: Option<u32>,
+    p95_ms: Option<u32>,
+    /// Mean change between consecutive answered echoes.
+    jitter_ms: Option<f64>,
+}
+
+fn latency(rtts: &[Option<u32>]) -> Latency {
+    let ok: Vec<u32> = rtts.iter().flatten().copied().collect();
+    let mut sorted = ok.clone();
+    sorted.sort_unstable();
+    let at = |q: f64| {
+        sorted
+            .get(((sorted.len() - 1) as f64 * q).round() as usize)
+            .copied()
+    };
+    Latency {
+        sent: rtts.len(),
+        lost: rtts.len() - ok.len(),
+        median_ms: if sorted.is_empty() { None } else { at(0.5) },
+        p95_ms: if sorted.is_empty() { None } else { at(0.95) },
+        jitter_ms: (ok.len() > 1).then(|| {
+            ok.windows(2)
+                .map(|w| w[0].abs_diff(w[1]) as f64)
+                .sum::<f64>()
+                / (ok.len() - 1) as f64
+        }),
+    }
+}
+
+/// `net.test`: latency to the default gateway over about 10 s. Contacts no
+/// other host (docs/09-safety.md §3 amendment). The gateway's address is
+/// neither returned nor logged.
+pub fn test() -> Result<Value, String> {
+    match verity_sys::netctl::gateway_rtts(TEST_COUNT, TEST_GAP).map_err(|e| e.to_string())? {
+        Some(r) => Ok(json!(latency(&r))),
+        None => Err("no router found: this PC has no IPv4 default gateway".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn latency_summary() {
+        let l = latency(&[Some(2), Some(4), None, Some(3), Some(10)]);
+        assert_eq!(l.sent, 5);
+        assert_eq!(l.lost, 1);
+        assert_eq!(l.median_ms, Some(4)); // sorted 2,3,4,10: index round(1.5) = 2
+        assert_eq!(l.p95_ms, Some(10));
+        assert_eq!(l.jitter_ms, Some((2.0 + 1.0 + 7.0) / 3.0));
+        let none = latency(&[None, None]);
+        assert_eq!((none.median_ms, none.jitter_ms), (None, None));
+    }
+}
