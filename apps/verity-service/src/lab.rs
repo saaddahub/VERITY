@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 use verity_actions::catalog::{self, SESSION_ORDER};
+use verity_actions::Engine;
 use verity_core::actions::ActionSys;
 use verity_core::metrics::Thresholds;
 use verity_core::telemetry::{resolve_target, ProcessApi};
@@ -138,7 +139,13 @@ impl Lab {
     pub fn create(&self, p: NewParams) -> Result<i64, String> {
         let mut store = lock(&self.store);
         store.game(p.game_id).map_err(err)?;
+        let mut params = json!({});
         let (action_id, name) = match (p.action_id.as_deref(), p.manual.as_deref()) {
+            (Some(id), None) if p.mode == Mode::LongForm => {
+                let (n, v) = long_form_change(id)?;
+                params = v;
+                (id.to_string(), n)
+            }
             (Some(id), None) => {
                 if !SESSION_ORDER.contains(&id) {
                     return Err(format!("{id} cannot be tested in the Lab"));
@@ -181,7 +188,14 @@ impl Lab {
         };
         let protocol = serde_json::to_string(&protocol).map_err(err)?;
         store
-            .insert_experiment(p.game_id, &name, &action_id, "{}", &protocol, seed)
+            .insert_experiment(
+                p.game_id,
+                &name,
+                &action_id,
+                &params.to_string(),
+                &protocol,
+                seed,
+            )
             .map_err(err)
     }
 
@@ -217,7 +231,10 @@ impl Lab {
     pub fn get(&self, id: i64) -> Result<Value, String> {
         let (e, proto, runs) = self.load(id)?;
         let job = lock(&self.job);
-        let step = step(&e, &proto, &runs, job.practiced.contains(&id));
+        let mut step = step(&e, &proto, &runs, job.practiced.contains(&id));
+        if let Some((kind, text)) = self.restart_hint(&e, &proto, &runs) {
+            step = json!({ "kind": kind, "text": text });
+        }
         let running = (job.experiment == Some(id)).then(|| {
             let elapsed = job.started.map_or(0.0, |t| t.elapsed().as_secs_f64());
             let phase = if job.practice {
@@ -300,6 +317,12 @@ impl Lab {
         if slot.is_none() && !practice {
             return Err("every run is done".into());
         }
+        if proto.plan.mode == Mode::LongForm {
+            let arm = slot.map_or(Arm::A, |(_, _, a)| a);
+            if let Some(text) = self.long_form_ready(&e, &proto, arm)? {
+                return Err(text);
+            }
+        }
         let exe = exe_name(&lock(&self.store).game(e.game_id).map_err(err)?.exe_path);
         let target = WinProcesses
             .processes()
@@ -360,7 +383,8 @@ impl Lab {
         block: usize,
         arm: Arm,
     ) -> Result<Value, String> {
-        let apply = proto.plan.applies(arm) && e.action_id != MANUAL;
+        let apply =
+            proto.plan.applies(arm) && e.action_id != MANUAL && proto.plan.mode != Mode::LongForm;
         self.set_arm(apply.then(|| (ProcId { pid, start: 0 }, e.action_id.clone())))
             .await;
         tokio::time::sleep(Duration::from_secs_f64(proto.settle_s)).await;
@@ -463,8 +487,16 @@ impl Lab {
         );
 
         let (_, _, runs) = self.load(e.id)?;
-        if plan::next_slot(&proto.plan, &runs).is_none() {
-            self.finish(e.id, proto, &runs).await?;
+        match plan::next_slot(&proto.plan, &runs) {
+            None => self.finish(e.id, proto, &runs).await?,
+            // The boot's runs are done: set the PC up for the next arm now,
+            // so the next step is simply "restart".
+            Some((_, _, next)) if proto.plan.mode == Mode::LongForm => {
+                if let Err(e) = self.long_form_ready(e, proto, next) {
+                    tracing::warn!("lab: preparing the next boot: {e}");
+                }
+            }
+            Some(_) => {}
         }
         Ok(
             json!({ "valid": reason.is_none(), "reason": reason, "metrics": metrics, "session_id": session_id }),
@@ -515,6 +547,7 @@ impl Lab {
         lock(&self.store)
             .set_experiment_status(id, "done", Some(&result.to_string()))
             .map_err(err)?;
+        self.end_long_form(id);
         self.set_arm(None).await;
         self.release_session_mode().await;
         Ok(())
@@ -532,6 +565,7 @@ impl Lab {
         lock(&self.store)
             .set_experiment_status(id, "aborted", None)
             .map_err(err)?;
+        self.end_long_form(id);
         if e.status == "running" {
             self.set_arm(None).await;
             self.release_session_mode().await;
@@ -550,6 +584,16 @@ impl Lab {
             .ok_or("this experiment has no result yet")?;
         if outcome.analysis.verdict != Verdict::Improves || e.action_id == MANUAL {
             return Err("only a change the Lab proved and can apply can be kept".into());
+        }
+        let (_, proto, _) = self.load(id)?;
+        if proto.plan.mode == Mode::LongForm {
+            // A lasting setting: applied again under its own journal entry,
+            // shown and undoable on the Changes screen.
+            let a = catalog::find(&e.action_id).ok_or("not in the catalog")?;
+            let params: Value = serde_json::from_str(&e.params_json).map_err(err)?;
+            self.engine(|eng| eng.apply(a, params, &format!("lab-kept-{id}"), ""))
+                .map_err(err)?;
+            return Ok(json!({ "kept": e.action_id, "restart": true }));
         }
         let mut store = lock(&self.store);
         let stored = store.profile(Some(e.game_id)).map_err(err)?;
@@ -579,6 +623,142 @@ impl Lab {
             }),
             None => json!({ "calibration_id": null, "blocks": null }),
         }
+    }
+
+    fn engine<R>(&self, f: impl FnOnce(&Engine) -> R) -> R {
+        let journal = crate::actions::Locked(&self.store);
+        f(&Engine {
+            sys: &WinActionSys,
+            journal: &journal,
+        })
+    }
+
+    fn boot_state(&self, id: i64) -> BootState {
+        lock(&self.store)
+            .setting(&boot_key(id))
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    /// Long-form: sets the PC up for `arm` if it is not, then says what the
+    /// user must do first (restart, or change the setting and restart), or
+    /// None when a run on this boot counts.
+    fn long_form_ready(
+        &self,
+        e: &ExperimentRow,
+        proto: &Protocol,
+        arm: Arm,
+    ) -> Result<Option<String>, String> {
+        let want_b = proto.plan.applies(arm);
+        let mut st = self.boot_state(e.id);
+        let now = boot_time_s();
+        if st.arm_b != want_b {
+            if e.action_id != MANUAL {
+                self.switch_change(e, want_b)?;
+            }
+            st = BootState {
+                arm_b: want_b,
+                boot_s: now,
+            };
+            let json = serde_json::to_string(&st).map_err(err)?;
+            lock(&self.store)
+                .set_setting(&boot_key(e.id), &json)
+                .map_err(err)?;
+        }
+        if st.boot_s != 0 && same_boot(st.boot_s, now) {
+            return Ok(Some(restart_text(e, want_b)));
+        }
+        if e.action_id == "gpu.hags_toggle" {
+            let on: bool = serde_json::from_str::<Value>(&e.params_json)
+                .ok()
+                .and_then(|v| v["on"].as_bool())
+                .unwrap_or(true);
+            let want_on = on == want_b;
+            if WinActionSys.hags().map_err(err)? != Some(want_on) {
+                return Err(format!(
+                    "After the restart Windows still has GPU scheduling {}. Restart once more; if it stays, the driver ignores the setting.",
+                    if want_on { "off" } else { "on" }
+                ));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The step when the next runs need the other arm ("switch": Start sets
+    /// it) or a restart first ("restart"); changes nothing.
+    fn restart_hint(
+        &self,
+        e: &ExperimentRow,
+        proto: &Protocol,
+        runs: &[Run],
+    ) -> Option<(&'static str, String)> {
+        if proto.plan.mode != Mode::LongForm || matches!(e.status.as_str(), "done" | "aborted") {
+            return None;
+        }
+        let (_, _, arm) = plan::next_slot(&proto.plan, runs)?;
+        let want_b = proto.plan.applies(arm);
+        let st = self.boot_state(e.id);
+        if st.arm_b != want_b {
+            return Some((
+                "switch",
+                format!(
+                    "Next runs are with the change {}. Press Start: Verity {}, then asks you to restart.",
+                    if want_b { "on" } else { "off" },
+                    if e.action_id == MANUAL {
+                        "reminds you to switch it"
+                    } else {
+                        "switches it"
+                    }
+                ),
+            ));
+        }
+        (st.boot_s != 0 && same_boot(st.boot_s, boot_time_s()))
+            .then(|| ("restart", restart_text(e, want_b)))
+    }
+
+    /// Applies the change under test (B) or undoes it (A), journaled.
+    fn switch_change(&self, e: &ExperimentRow, on: bool) -> Result<(), String> {
+        let txn = format!("lab-{}", e.id);
+        self.engine(|eng| {
+            let open = eng
+                .journal
+                .journal_list(&verity_core::actions::JournalFilter {
+                    txn_id: Some(&txn),
+                    open_only: true,
+                    ..Default::default()
+                })
+                .map_err(err)?;
+            if on && open.is_empty() {
+                let a = catalog::find(&e.action_id).ok_or("not in the catalog")?;
+                let params: Value = serde_json::from_str(&e.params_json).map_err(err)?;
+                eng.apply(a, params, &txn, "").map_err(err)?;
+            } else if !on {
+                for (_, o) in eng.revert_all(&open) {
+                    if let verity_actions::RevertOutcome::Failed(why) = o {
+                        return Err(why);
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Puts a long-form change back when the experiment ends.
+    fn end_long_form(&self, id: i64) {
+        let Ok((e, proto, _)) = self.load(id) else {
+            return;
+        };
+        if proto.plan.mode != Mode::LongForm {
+            return;
+        }
+        if e.action_id != MANUAL {
+            if let Err(why) = self.switch_change(&e, false) {
+                tracing::warn!("lab: undoing the long-form change: {why}");
+            }
+        }
+        let _ = lock(&self.store).set_setting(&boot_key(id), "");
     }
 
     async fn set_arm(&self, change: Option<(ProcId, String)>) {
@@ -619,6 +799,65 @@ impl Lab {
         if restore {
             self.session.input(Input::SetEnabled(true)).await;
         }
+    }
+}
+
+/// Where a long-form experiment's PC stands: set for arm B or A, and the
+/// boot during which that was set (0: never changed, the normal state).
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct BootState {
+    arm_b: bool,
+    boot_s: u64,
+}
+
+fn boot_key(id: i64) -> String {
+    format!("lab.long_form.{id}")
+}
+
+/// Boot times read on one boot differ by clock adjustments only.
+fn same_boot(a: u64, b: u64) -> bool {
+    a.abs_diff(b) < 120
+}
+
+fn boot_time_s() -> u64 {
+    verity_sys::process::boot_time_s()
+}
+
+fn restart_text(e: &ExperimentRow, on: bool) -> String {
+    let state = if on { "on" } else { "off" };
+    if e.action_id == MANUAL {
+        format!(
+            "Turn your change {state} ({}), then restart the PC. After the restart, open Verity and press Start.",
+            e.name
+        )
+    } else {
+        format!("The change is now set {state}; it takes effect after a restart. Restart the PC (Verity never restarts it for you), then open Verity and press Start.")
+    }
+}
+
+/// A long-form test of a catalog action that needs a restart: its name and
+/// the parameters of arm B, which flips the setting from how it is now.
+fn long_form_change(id: &str) -> Result<(String, Value), String> {
+    let a = catalog::find(id).ok_or_else(|| format!("{id} is not in the action catalog"))?;
+    if !a.info().needs_reboot {
+        return Err(format!(
+            "{id} takes effect without a restart; test it in Quick or Rigorous mode"
+        ));
+    }
+    match id {
+        "gpu.hags_toggle" => {
+            let now = WinActionSys
+                .hags()
+                .map_err(err)?
+                .ok_or("no graphics adapter here supports hardware-accelerated GPU scheduling")?;
+            let name = if now {
+                "GPU scheduling off"
+            } else {
+                "GPU scheduling on"
+            };
+            Ok((name.into(), json!({ "on": !now })))
+        }
+        _ => Err(format!("{id} has no long-form test")),
     }
 }
 
@@ -797,6 +1036,16 @@ mod tests {
         );
         assert!(!s["text"].as_str().unwrap().contains("Turn your change"));
         assert_eq!(s["change_on"], false);
+    }
+
+    #[test]
+    fn long_form_takes_only_restart_actions() {
+        assert!(long_form_change("power.session_overlay").is_err());
+        assert!(long_form_change("not.an.action").is_err());
+        assert!(same_boot(1_000, 1_050) && !same_boot(1_000, 2_000));
+        let mut e = row("running", MANUAL);
+        e.name = "XMP profile".into();
+        assert!(restart_text(&e, true).contains("Turn your change on (XMP profile)"));
     }
 
     #[test]

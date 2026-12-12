@@ -126,11 +126,19 @@ function NewExperiment({ data }: { data: Data }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    changes.catalog().then(
-      (c) => setCatalog(c.filter((a) => a.scope === "session")),
-      () => {},
-    );
+    changes.catalog().then(setCatalog, () => {});
   }, []);
+  // Long-form tests changes that need a restart; the others, session changes.
+  const testable = catalog.filter((a) =>
+    mode === "long_form" ? a.needs_reboot : a.scope === "session",
+  );
+  const pick = (m: LabMode) => {
+    setMode(m);
+    const ok = (a: ActionInfo) =>
+      m === "long_form" ? a.needs_reboot : a.scope === "session";
+    if (change !== "manual" && !catalog.some((a) => a.id === change && ok(a)))
+      setChange("manual");
+  };
   const games = data.games ?? [];
   const game = gameId ?? games[0]?.id ?? null;
   useEffect(() => {
@@ -178,6 +186,11 @@ function NewExperiment({ data }: { data: Data }) {
       label: "Noise check",
       note: "4 pairs with nothing changed. Tells later tests how long to run.",
     },
+    {
+      m: "long_form",
+      label: "Across restarts",
+      note: "For changes that need a restart, such as GPU scheduling. 6 pairs, 3 runs after each restart; you restart the PC about 12 times, whenever Verity asks. Gives a real verdict.",
+    },
   ];
   return (
     <section className="chg" aria-labelledby="lab-new">
@@ -213,7 +226,7 @@ function NewExperiment({ data }: { data: Data }) {
                 onChange={(e) => setChange(e.target.value)}
               >
                 <option value="manual">Something I change myself</option>
-                {catalog.map((a) => (
+                {testable.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.title}
                   </option>
@@ -245,7 +258,7 @@ function NewExperiment({ data }: { data: Data }) {
                       type="radio"
                       name="lab-mode"
                       checked={mode === x.m}
-                      onChange={() => setMode(x.m)}
+                      onChange={() => pick(x.m)}
                     />
                     {x.label}
                   </label>
@@ -525,7 +538,7 @@ function NextStep(props: {
           <p className="lab-step-text">
             {"text" in e.step ? e.step.text : "Working out the result…"}
           </p>
-          {"text" in e.step && (
+          {"text" in e.step && e.step.kind !== "restart" && (
             <button
               className="btn primary"
               disabled={props.busy}
@@ -565,7 +578,9 @@ function Result(props: {
             <p>
               {props.kept ? (
                 <span className="hint" role="status">
-                  Kept: Session Mode now makes this change for this game.
+                  {mode === "long_form"
+                    ? "Kept: the setting stays. Restart the PC for it to take effect; undo it on the Changes screen."
+                    : "Kept: Session Mode now makes this change for this game."}
                 </span>
               ) : (
                 <button

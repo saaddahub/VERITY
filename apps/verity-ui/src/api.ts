@@ -540,6 +540,8 @@ export type LabStep =
       repeat_reason: string | null;
       text: string;
     }
+  /** Long-form: Start sets the PC up for the next arm, or a restart comes first. */
+  | { kind: "switch" | "restart"; text: string }
   | { kind: "done" | "aborted" | "analyzing" };
 export interface Experiment {
   id: number;

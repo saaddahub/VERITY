@@ -5,4 +5,9 @@ import type { Mode } from "./Mode";
 /**
  * Fixed before the first run: no stopping early because the numbers look good.
  */
-export type Plan = { mode: Mode, blocks: number, seed: number, threshold: number, primary: Metric, };
+export type Plan = { mode: Mode, blocks: number, seed: number, threshold: number, primary: Metric, 
+/**
+ * Runs per arm in each block, averaged: 1, or more in a long-form
+ * experiment, where each arm of a block is one boot.
+ */
+runs_per_boot: number, };

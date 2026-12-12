@@ -66,6 +66,19 @@ pub struct RunMetrics {
 }
 
 impl RunMetrics {
+    /// Field-by-field mean; the default for an empty slice.
+    pub fn mean(runs: &[RunMetrics]) -> Self {
+        let n = runs.len().max(1) as f64;
+        let sum = |f: fn(&RunMetrics) -> f64| runs.iter().map(f).sum::<f64>() / n;
+        Self {
+            avg_fps: sum(|r| r.avg_fps),
+            low_1pct_fps: sum(|r| r.low_1pct_fps),
+            low_01pct_fps: sum(|r| r.low_01pct_fps),
+            hitch_rate_per_min: sum(|r| r.hitch_rate_per_min),
+            pacing_spread_ms: sum(|r| r.pacing_spread_ms),
+        }
+    }
+
     pub fn get(&self, m: Metric) -> f64 {
         match m {
             Metric::AvgFps => self.avg_fps,

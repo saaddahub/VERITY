@@ -28,6 +28,7 @@ export const MODE_LABEL: Record<LabMode, string> = {
   quick: "Quick",
   rigorous: "Rigorous",
   calibration: "Noise check",
+  long_form: "Across restarts",
 };
 
 export function metricOf(m: RunMetrics, metric: LabMetric): number {
