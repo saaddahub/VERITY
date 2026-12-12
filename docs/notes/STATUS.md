@@ -236,6 +236,27 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - In the real app: first run on a fresh data folder; closing the window
   leaves the tray running; panic from the tray and the hotkey.
 
+## M8 — Depth: built in part, admin checks pending (2026-12-12)
+
+**Works (tests pass)**
+- Doctor D030–D034 with fire, near-miss and missing-data tests.
+- Strict passive from a loaded anti-cheat module; the service's check is
+  shared by `sched.game_priority_ifeo` and Session Mode.
+- `sched.game_priority`: round trip Normal to Above normal and back; a
+  priority set by someone else is left alone; Session Mode never touches a
+  game the service did not clear.
+- Frame Story pooling over 20 sessions (game and PC) and "verified fixed";
+  Doctor recurrence ("4 of your last 5") and "verified fixed".
+- App: pooled line under each cause, "Verified fixed" groups on Frame Story
+  and on "What held this session back", checked in the browser preview.
+
+**Pending (owner, elevated)**
+- `tools\m8-admin.ps1`: the handle audit (strict passive game never opened)
+  and the IFEO priority round trip.
+
+**Not built**: long-form Lab and `power.session_scheme` (owner's decision
+needed); optional native frame capture and live monitor.
+
 ## M7 — The Lab: built, admin checks pending (2026-12-11)
 
 **Works (tests pass)**

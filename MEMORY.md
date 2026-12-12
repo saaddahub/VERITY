@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## What Verity is
 
@@ -127,6 +127,12 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   `verity-settings.json`. Owner asked about cloud accounts and sync: advised
   no for now (SYSTEM service pulling remote config, settings are
   machine-specific); a settings file now, optional OneDrive-folder sync later.
+- **M8 Depth, built in part** (2026-12-12): Doctor D030–D034, strict passive
+  from loaded anti-cheat modules, `sched.game_priority` in Session Mode (only
+  for a cleared game), a handle-audit test, Frame Story pooling over 20
+  sessions and "verified fixed" for causes and Doctor findings. Waiting on
+  the owner: long-form Lab (reboots) and `power.session_scheme`. Admin
+  checks: `tools\m8-admin.ps1`.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
@@ -136,7 +142,8 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
    `tools\m2-admin.ps1` (reinstalls the service from this build and runs the
    Doctor checks), `tools\phase2-admin.ps1`, `tools\m10-admin.ps1`, then
    `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`), then
-   `tools\m7-admin.ps1` (about 12 minutes; framegen windows open and close). Also still
+   `tools\m7-admin.ps1` (about 12 minutes; framegen windows open and close),
+   then `tools\m8-admin.ps1` (handle audit, about 1 minute). Also still
    open: M12's manual check (free space, restore one file) and D003 (set the
    display to 60 Hz, run `verity doctor`, set it back).
 1. **M11 manual checks** (list in `docs/notes/STATUS.md`): upload limit
@@ -170,12 +177,12 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-12-08)
+## Last session (2026-12-12)
 
-Owner away, bypass permissions on, asked to finish the milestones that were
-behind. Built, in order: M2 Doctor, Phase 2 catalog actions, M10 Process
-Rules v1 and the M11 network meter with its screen. Stopped before anything
-`CLAUDE.md` says to ask about (reboots, new HKLM writes, new catalog actions).
-Every elevated check is still to run (Next, item 0). UI screens were built
-straight in code, without a Figma pass first. Branch `m4-m5-session-story`,
-not pushed.
+Owner asked for the next milestone, M8 Depth. Built: Doctor D030–D034,
+strict passive from loaded modules, `sched.game_priority` in Session Mode,
+the handle-audit test, cross-session pooling and "verified fixed" (Frame
+Story and Doctor), with the app showing both. Not started, because they need
+the owner's call: the long-form Lab (reboots) and `power.session_scheme`.
+Elevated checks still to run (Next, item 0). Branch `m4-m5-session-story`,
+pushed to GitHub.

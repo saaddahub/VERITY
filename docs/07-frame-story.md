@@ -98,6 +98,8 @@ Pool the counts (`k`, `N`, exposure time) per `(game, kind, subject)` and per `(
 
 After a remedy is applied, later sessions recompute that cause's coverage. If it drops below the "possible" threshold over at least 3 sessions, mark **verified fixed** and show before/after hitch rates.
 
+As built (M8): Verity cannot see whether a guide was followed, so a cause is verified fixed when it was labeled in one of the game's last 20 sessions and in none of the 3 or more since. See `docs/notes/decisions.md` (2026-12-12).
+
 ## Output
 
 ### Data (`story.get`)

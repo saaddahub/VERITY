@@ -2,6 +2,52 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-12 — M8 Depth: what was built and where it differs from the spec
+
+- **Doctor D030–D034** (driver latency spikes, Defender scans, Windows
+  Update, heavy background disk use, overlays). The kernel collector now
+  records the game's loaded modules once each (`module` events) and real
+  disk burst sizes (`disk_burst`, MB per window). D033 says "at least",
+  because only disk bursts are measured; network use per process is not.
+  The overlay list (11 names) is marked (verify).
+- **Strict passive also triggers on loaded modules**: a game that loaded a
+  known anti-cheat module in any recorded session is strict passive, on top
+  of folder markers, running services and the user's flag.
+- **`sched.game_priority` is applied only by Session Mode**, never through
+  `actions.apply` (it opens the game). Before applying, the service checks
+  that the game is in the library, has at least one Standard recording (so
+  its modules are known) and is not strict passive. The priority is read
+  from the system process snapshot, which opens no process; only the change
+  itself opens the game, with `PROCESS_SET_INFORMATION`. A priority someone
+  else set is left alone; undo goes back to Normal.
+- **Handle audit**: `apps/verity-cli/tests/handle_audit_e2e.rs` (elevated,
+  `tools\m8-admin.ps1`) watches every `OpenProcess` call with the
+  Microsoft-Windows-Kernel-Audit-API-Calls ETW provider while a strict
+  passive framegen session runs with `sched.game_priority` on, and fails if
+  the service or its children opened the game. It first opens the game
+  itself and requires the trace to see that, so a broken trace cannot pass.
+  The event id (5) and payload layout are (verify) until it runs.
+- **Pooling** (Frame Story step 6): each session's per-pair counts are kept
+  in `session_cache` (migration 006) when its story is computed (at session
+  end, or when opened). The pool is the game's last 20 sessions and the
+  PC's last 20 sessions, tested as K of N against the mean chance rate,
+  with Holm across pooled pairs. Either pool calling a cause likely
+  promotes "possible" to "likely". Sessions recorded before M8 join only
+  once their story is opened (shortcut in `story.rs`).
+- **"Verified fixed" without knowing a remedy was applied.** Verity cannot
+  see whether a guide was followed, so Frame Story marks a cause fixed when
+  it coincided with stutter in an earlier session and in none of the 3 or
+  more sessions since, with stutters per minute while it did and since.
+  Doctor does the same per session finding (same rule, same title) over
+  the game's last 10 sessions, and adds "sessions with this finding: 4 of
+  your last 5" to findings that recur. Doctor's session findings are kept
+  at session end, so the history fills without opening each session.
+- **Not built, waiting on the owner**: the long-form Lab protocol (it
+  needs reboots, and its only reboot action, `gpu.hags_toggle`, is "ask
+  the human") and `power.session_scheme` (its minimum-processor-state
+  tuning sits next to the blacklisted core unparking). Optional items
+  (native ETW frame capture, live monitor window) were not started.
+
 ## 2026-12-11 — M6 UI: first run, generated types, long sessions
 
 - **Session Mode is off until the user agrees.** It used to default to on.
