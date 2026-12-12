@@ -127,14 +127,42 @@ pub fn run(store: &Store, mut p: DoctorParams) -> Result<Report, StoreError> {
         Some(id) => Some(session(store, id, &games)?),
         None => None,
     };
-    Ok(verity_doctor::report(&DoctorContext {
+    let mut report = verity_doctor::report(&DoctorContext {
         system,
         agent: p.agent,
         power_mode: power_mode(&WinActionSys),
         volumes: volumes(&games),
         session,
         config: Config::default(),
-    }))
+    });
+    if let Some(id) = p.session_id {
+        history(store, id, &mut report)?;
+    }
+    Ok(report)
+}
+
+/// Keeps this session's findings, then compares them with the game's recent
+/// sessions (docs/04-doctor.md, "Verified fixes").
+fn history(store: &Store, id: i64, report: &mut Report) -> Result<(), StoreError> {
+    let own = serde_json::to_string(&verity_doctor::history::session_findings(report))
+        .map_err(|e| StoreError::Codec(e.to_string()))?;
+    store.put_session_cache(id, "doctor", &own)?;
+    let Some(game) = store.bounds(id)?.game_id else {
+        return Ok(());
+    };
+    // shortcut: sessions whose Doctor was never opened are not in the history.
+    let past: Vec<(i64, Vec<verity_doctor::Finding>)> = store
+        .session_cache_before(
+            id,
+            "doctor",
+            Some(game),
+            verity_doctor::history::HISTORY_SESSIONS,
+        )?
+        .into_iter()
+        .filter_map(|(sid, j)| Some((sid, serde_json::from_str(&j).ok()?)))
+        .collect();
+    verity_doctor::history::apply(report, &past);
+    Ok(())
 }
 
 /// The Lab already found no help (or harm) from these actions on this game:

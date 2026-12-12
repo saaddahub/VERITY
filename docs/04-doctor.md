@@ -144,6 +144,8 @@ Session rules may aggregate over the last N sessions of the same game. Where the
 
 When a finding's remedy was applied, later sessions re-evaluate the rule. If it no longer fires, the finding is marked **verified fixed** with the before and after numbers. If it still fires, say so.
 
+As built (M8): Verity cannot see whether a guide was followed, so a session finding (same rule, same title) counts as verified fixed when it fired in one of the game's last 10 sessions and in none of the 3 or more sessions since. The "before" numbers are its evidence the last time it fired; "after" is that the rule no longer fires. A finding that still fires carries the evidence item "sessions with this finding: 4 of your last 5".
+
 ## CLI
 
 ```
@@ -178,6 +180,15 @@ verity doctor --json
         "actions": [],               // catalog actions: { "id", "params" }
         "steps": []                  // plain steps for the user
       }
+    }
+  ],
+  "verified_fixed": [                // session findings gone for 3+ sessions
+    {
+      "rule_id": "D013",
+      "title": "framegen was slowed by CPU throttling",
+      "before": [ { "name": "time throttled", "value": 9.0, "unit": "%" } ],
+      "last_seen_session": 12,
+      "sessions_since": 4
     }
   ]
 }

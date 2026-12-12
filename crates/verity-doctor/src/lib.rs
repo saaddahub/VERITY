@@ -5,6 +5,7 @@
 //! whose data is missing does not fire, so a partly filled context is safe.
 
 pub mod bottleneck;
+pub mod history;
 mod rules;
 
 use serde::{Deserialize, Serialize};
@@ -225,6 +226,9 @@ pub struct Report {
     /// Rules that ran (whether or not they fired).
     pub rules_checked: Vec<String>,
     pub findings: Vec<Finding>,
+    /// Session findings that stopped firing on this game.
+    #[serde(default)]
+    pub verified_fixed: Vec<history::FixedFinding>,
 }
 
 pub fn report(ctx: &DoctorContext) -> Report {
@@ -237,6 +241,7 @@ pub fn report(ctx: &DoctorContext) -> Report {
             .map(|r| r.id.to_string())
             .collect(),
         findings: evaluate(ctx),
+        verified_fixed: Vec::new(),
     }
 }
 
@@ -280,6 +285,7 @@ mod tests {
             session_id: None,
             rules_checked: vec!["D052".into()],
             findings: vec![f],
+            verified_fixed: vec![],
         };
         let v = serde_json::to_value(&r).unwrap();
         let keys = |v: &Value| {
@@ -289,7 +295,13 @@ mod tests {
         };
         assert_eq!(
             keys(&v),
-            ["findings", "rules_checked", "schema", "session_id"]
+            [
+                "findings",
+                "rules_checked",
+                "schema",
+                "session_id",
+                "verified_fixed"
+            ]
         );
         assert_eq!(v["schema"], 1);
         assert!(v["session_id"].is_null());

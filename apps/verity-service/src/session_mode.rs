@@ -1084,6 +1084,14 @@ fn store_session(
         .map_err(|e| e.to_string())?;
     drop(s);
     let story = crate::story::for_session(&lock(store), id).ok();
+    // Keeps this session's Doctor findings for "verified fixed" later.
+    let doctor = crate::doctor::DoctorParams {
+        session_id: Some(id),
+        agent: Default::default(),
+    };
+    if let Err(e) = crate::doctor::run(&lock(store), doctor) {
+        tracing::warn!("doctor at session end: {e}");
+    }
     let mut line = format!(
         "{}: {:.0} FPS average, {:.0} FPS 1% low",
         game.name, summary.stats.avg_fps, summary.stats.low_1pct_fps
