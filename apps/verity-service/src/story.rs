@@ -5,6 +5,7 @@ use verity_core::metrics::{Frame, Thresholds};
 use verity_core::telemetry::{SessionSummary, SysEvent};
 use verity_store::{SessionBounds, Store};
 use verity_story::analyze::CANDIDATE_KINDS;
+use verity_story::pool::{SessionStats, POOL_SESSIONS};
 use verity_story::{analyze, Input, Interval, Story};
 
 pub struct StoryOut {
@@ -50,6 +51,7 @@ pub fn for_session(store: &Store, id: i64) -> Result<StoryOut, verity_store::Sto
         thresholds: &Thresholds::default(),
     });
     story.caveats.extend(caveats);
+    pool(store, id, bounds.game_id, &mut story)?;
     Ok(StoryOut {
         story,
         frames,
@@ -58,6 +60,35 @@ pub fn for_session(store: &Store, id: i64) -> Result<StoryOut, verity_store::Sto
         summary: row.summary,
         started_utc: row.started_utc,
     })
+}
+
+/// Caches this session's pair counts, then adds what recent sessions show
+/// (docs/07-frame-story.md, steps 6 and 7).
+// shortcut: sessions recorded before M8 join the pool only once their story
+// is opened; backfill them at service start if pools look thin.
+fn pool(
+    store: &Store,
+    id: i64,
+    game_id: Option<i64>,
+    story: &mut Story,
+) -> Result<(), verity_store::StoreError> {
+    let own = serde_json::to_string(&SessionStats::of(story))
+        .map_err(|e| verity_store::StoreError::Codec(e.to_string()))?;
+    store.put_session_cache(id, "story", &own)?;
+    let load = |game: Option<i64>| -> Result<Vec<SessionStats>, verity_store::StoreError> {
+        Ok(store
+            .session_cache_before(id, "story", game, POOL_SESSIONS)?
+            .iter()
+            .filter_map(|(_, j)| serde_json::from_str(j).ok())
+            .collect())
+    };
+    let machine = load(None)?;
+    let game = match game_id {
+        Some(g) => load(Some(g))?,
+        None => Vec::new(),
+    };
+    verity_story::pool::apply(story, &game, &machine);
+    Ok(())
 }
 
 /// The shareable HTML report.

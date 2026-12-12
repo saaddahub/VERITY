@@ -274,6 +274,8 @@ mod tests {
                     kind: "guide".into(),
                     id: "driver.other".into(),
                 },
+                pooled: None,
+                pooled_machine: None,
             }],
             unexplained: Unexplained {
                 in_game_cpu: 1,
@@ -288,6 +290,8 @@ mod tests {
                 excess_ms: 40.0,
                 class: "cause".into(),
             }],
+            fixed: Vec::new(),
+            pairs: Vec::new(),
             pairs_tested: 3,
         }
     }

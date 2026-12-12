@@ -3,6 +3,7 @@
 
 pub mod analyze;
 pub mod html;
+pub mod pool;
 pub mod stats;
 
 pub use analyze::{analyze, Cause, Input, Interval, Story, StoryEvent};
