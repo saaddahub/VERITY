@@ -8,13 +8,13 @@ use std::sync::OnceLock;
 
 use verity_core::actions::{
     settable_priority, ActionSys, DisplayMode, ProcError, ProcInfo, ProcKey, QosPolicy, RegValue,
-    StartupItem, StartupPlace, Throttle, MACHINE_KEYS,
+    StartupItem, StartupPlace, Throttle, MACHINE_KEYS, SESSION_SCHEME,
 };
 use verity_core::OsError;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
-    ERROR_NOT_SUPPORTED, FILETIME, HANDLE,
+    CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_SUPPORTED, FILETIME, HANDLE, HLOCAL,
 };
 use windows::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, CDS_TEST,
@@ -23,6 +23,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Power::{
+    PowerDeleteScheme, PowerDuplicateScheme, PowerGetActiveScheme, PowerReadACValueIndex,
+    PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteFriendlyName,
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegEnumValueW, RegOpenKeyExW,
@@ -146,6 +150,15 @@ fn overlay() -> Result<Option<&'static PowerOverlay>, OsError> {
 fn guid_string(g: GUID) -> String {
     format!("{g:?}").to_ascii_lowercase()
 }
+
+fn parse_guid(api: &'static str, s: &str) -> Result<GUID, OsError> {
+    GUID::try_from(s).map_err(|_| OsError {
+        api,
+        code: ERROR_INVALID_PARAMETER.0,
+    })
+}
+
+const SUB_PROCESSOR: GUID = GUID::from_u128(0x54533251_82be_4824_96c1_47b60b740d00);
 
 /// An open `HKEY_CURRENT_USER` subkey, closed on drop.
 struct Key(HKEY);
@@ -552,6 +565,87 @@ impl ActionSys for WinActionSys {
                 code: windows::Win32::Foundation::ERROR_PROC_NOT_FOUND.0,
             }),
         }
+    }
+
+    fn active_scheme(&self) -> Result<String, OsError> {
+        let mut p: *mut GUID = std::ptr::null_mut();
+        // SAFETY: `p` is an out-pointer; Windows allocates the GUID.
+        check("PowerGetActiveScheme", unsafe {
+            PowerGetActiveScheme(None, &mut p)
+        })?;
+        if p.is_null() {
+            return Err(OsError {
+                api: "PowerGetActiveScheme",
+                code: ERROR_INVALID_PARAMETER.0,
+            });
+        }
+        // SAFETY: on success `p` points to a GUID that Windows allocated with
+        // LocalAlloc; it is read once and freed once.
+        let g = unsafe { *p };
+        // SAFETY: as above.
+        let _ = unsafe { LocalFree(Some(HLOCAL(p.cast()))) };
+        Ok(guid_string(g))
+    }
+
+    fn set_active_scheme(&self, guid: &str) -> Result<(), OsError> {
+        let g = parse_guid("PowerSetActiveScheme", guid)?;
+        // SAFETY: `g` lives across the call.
+        check("PowerSetActiveScheme", unsafe {
+            PowerSetActiveScheme(None, Some(&g))
+        })
+    }
+
+    fn scheme_value(&self, scheme: &str, setting: &str) -> Result<Option<u32>, OsError> {
+        let s = parse_guid("PowerReadACValueIndex", scheme)?;
+        let k = parse_guid("PowerReadACValueIndex", setting)?;
+        let mut v = 0u32;
+        // SAFETY: the GUIDs and `v` live across the call.
+        let e = unsafe {
+            PowerReadACValueIndex(None, Some(&s), Some(&SUB_PROCESSOR), Some(&k), &mut v)
+        };
+        if e == ERROR_FILE_NOT_FOUND {
+            return Ok(None);
+        }
+        check("PowerReadACValueIndex", e)?;
+        Ok(Some(v))
+    }
+
+    fn make_session_scheme(&self, from: &str, values: &[(&str, u32)]) -> Result<(), OsError> {
+        let src = parse_guid("PowerDuplicateScheme", from)?;
+        let mut dst = parse_guid("PowerDuplicateScheme", SESSION_SCHEME)?;
+        self.delete_session_scheme()?;
+        let mut p: *mut GUID = &mut dst;
+        // SAFETY: `p` points to `dst`, so Windows uses that GUID for the copy
+        // instead of allocating one.
+        check("PowerDuplicateScheme", unsafe {
+            PowerDuplicateScheme(None, &src, &mut p)
+        })?;
+        let name: Vec<u8> = wide("Verity game session")
+            .iter()
+            .flat_map(|c| c.to_le_bytes())
+            .collect();
+        // SAFETY: `dst` and `name` (NUL-terminated UTF-16) live across the call.
+        check("PowerWriteFriendlyName", unsafe {
+            PowerWriteFriendlyName(None, &dst, None, None, &name)
+        })?;
+        for (setting, v) in values {
+            let k = parse_guid("PowerWriteACValueIndex", setting)?;
+            // SAFETY: the GUIDs live across the call.
+            check("PowerWriteACValueIndex", unsafe {
+                PowerWriteACValueIndex(None, &dst, Some(&SUB_PROCESSOR), Some(&k), *v)
+            })?;
+        }
+        Ok(())
+    }
+
+    fn delete_session_scheme(&self) -> Result<(), OsError> {
+        let g = parse_guid("PowerDeleteScheme", SESSION_SCHEME)?;
+        // SAFETY: `g` lives across the call.
+        let e = unsafe { PowerDeleteScheme(None, &g) };
+        if e == ERROR_FILE_NOT_FOUND || e == ERROR_INVALID_PARAMETER {
+            return Ok(());
+        }
+        check("PowerDeleteScheme", e)
     }
 
     fn reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError> {

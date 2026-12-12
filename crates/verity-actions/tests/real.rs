@@ -113,6 +113,46 @@ fn power_overlay() {
 
 #[test]
 #[ignore]
+fn session_scheme() {
+    use verity_core::actions::{PROC_MIN_STATE, SESSION_SCHEME};
+    let sys = WinActionSys;
+    let before = sys.active_scheme().unwrap();
+    // The Windows calls themselves, whatever the current plan holds: copy
+    // with a marker value, switch, read back, switch back, delete.
+    sys.make_session_scheme(&before, &[(PROC_MIN_STATE, 99)])
+        .unwrap();
+    sys.set_active_scheme(SESSION_SCHEME).unwrap();
+    assert_eq!(sys.active_scheme().unwrap(), SESSION_SCHEME);
+    assert_eq!(
+        sys.scheme_value(SESSION_SCHEME, PROC_MIN_STATE).unwrap(),
+        Some(99)
+    );
+    sys.set_active_scheme(&before).unwrap();
+    sys.delete_session_scheme().unwrap();
+    assert_eq!(
+        sys.scheme_value(SESSION_SCHEME, PROC_MIN_STATE).unwrap(),
+        None
+    );
+    assert_eq!(sys.active_scheme().unwrap(), before);
+
+    let a = catalog::find("power.session_scheme").unwrap();
+    if a.plan(&sys, &json!({})).is_err() {
+        println!("the current plan already runs at full speed; round trip skipped");
+        return;
+    }
+    let balanced = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    round_trip(
+        "power.session_scheme",
+        json!({}),
+        || sys.active_scheme().unwrap(),
+        || sys.set_active_scheme(balanced).unwrap(),
+        || sys.set_active_scheme(&before).unwrap(),
+    );
+    sys.delete_session_scheme().unwrap();
+}
+
+#[test]
+#[ignore]
 fn background_ecoqos() {
     let sys = WinActionSys;
     let mut child = spawn_idle();

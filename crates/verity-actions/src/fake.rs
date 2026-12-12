@@ -32,6 +32,9 @@ struct State {
     qos: HashMap<String, QosPolicy>,
     fw: HashMap<String, String>,
     paths: HashMap<String, String>,
+    /// Power plans: GUID to processor setting values; and the active one.
+    schemes: HashMap<String, HashMap<String, u32>>,
+    active: String,
 }
 
 #[derive(Default)]
@@ -126,6 +129,18 @@ impl FakeSys {
     /// Installs (or changes the state of) a service.
     pub fn set_service(&self, name: &str, running: bool) {
         self.s().services.insert(name.into(), running);
+    }
+    /// Adds power plan `guid` with these processor values and makes it active.
+    pub fn set_scheme(&self, guid: &str, values: &[(&str, u32)]) {
+        let mut s = self.s();
+        s.schemes.insert(
+            guid.into(),
+            values.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
+        );
+        s.active = guid.into();
+    }
+    pub fn has_scheme(&self, guid: &str) -> bool {
+        self.s().schemes.contains_key(guid)
     }
     pub fn set_power(&self, ac: Option<bool>, overlay: Option<&str>) {
         let mut s = self.s();
@@ -240,6 +255,46 @@ impl ActionSys for FakeSys {
             return Err(os("PowerSetActiveOverlayScheme"));
         }
         s.overlay = Some(guid.into());
+        Ok(())
+    }
+    fn active_scheme(&self) -> Result<String, OsError> {
+        Ok(self.s().active.clone())
+    }
+    fn set_active_scheme(&self, guid: &str) -> Result<(), OsError> {
+        let mut s = self.s();
+        if !s.schemes.contains_key(guid) {
+            return Err(os("PowerSetActiveScheme"));
+        }
+        s.active = guid.into();
+        Ok(())
+    }
+    fn scheme_value(&self, scheme: &str, setting: &str) -> Result<Option<u32>, OsError> {
+        Ok(self
+            .s()
+            .schemes
+            .get(scheme)
+            .and_then(|m| m.get(setting).copied()))
+    }
+    fn make_session_scheme(&self, from: &str, values: &[(&str, u32)]) -> Result<(), OsError> {
+        let mut s = self.s();
+        let mut copy = s
+            .schemes
+            .get(from)
+            .cloned()
+            .ok_or(os("PowerDuplicateScheme"))?;
+        for (k, v) in values {
+            copy.insert(k.to_string(), *v);
+        }
+        s.schemes
+            .insert(verity_core::actions::SESSION_SCHEME.into(), copy);
+        Ok(())
+    }
+    fn delete_session_scheme(&self) -> Result<(), OsError> {
+        let mut s = self.s();
+        if s.active == verity_core::actions::SESSION_SCHEME {
+            return Err(os("PowerDeleteScheme"));
+        }
+        s.schemes.remove(verity_core::actions::SESSION_SCHEME);
         Ok(())
     }
     fn reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError> {

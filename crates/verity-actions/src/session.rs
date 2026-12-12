@@ -77,6 +77,7 @@ impl SessionRun {
         }
         // Session-wide actions first, in catalog order.
         for (id, label) in [
+            ("power.session_scheme", "power plan"),
             ("power.session_overlay", "power mode"),
             ("services.session_pause", "search indexing"),
             ("memory.standby_purge", "standby cache"),
