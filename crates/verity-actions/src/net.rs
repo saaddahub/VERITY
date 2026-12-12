@@ -599,4 +599,44 @@ mod tests {
         e.revert(&row(&j, id));
         assert_eq!(sys.machine_value(NLA_KEY, NLA_VALUE), None);
     }
+
+    /// docs/09-safety.md section 8: a revert never overwrites what someone
+    /// changed after Verity.
+    #[test]
+    fn block_and_machine_values_are_superseded_after_drift() {
+        let (sys, j) = (FakeSys::default(), MemJournal::default());
+        let e = engine(&sys, &j);
+        sys.add_path("app.exe", r"D:\Apps\app.exe");
+        let id = e
+            .apply(
+                find("net.app_block").unwrap(),
+                json!({"exe": "app.exe"}),
+                "t",
+                "",
+            )
+            .unwrap();
+        sys.set_fw_block("Verity: app.exe", Some(r"E:\Other\app.exe"))
+            .unwrap();
+        assert_eq!(e.revert(&row(&j, id)), RevertOutcome::Superseded);
+        assert!(sys.fw_block("Verity: app.exe").unwrap().is_some());
+
+        for (id, key, value, theirs) in [
+            (
+                "net.do_background_limit",
+                DO_KEY,
+                DO_VALUE,
+                RegValue::Dword(70),
+            ),
+            ("net.qos_nla", NLA_KEY, NLA_VALUE, RegValue::Str("0".into())),
+        ] {
+            let row_id = e.apply(find(id).unwrap(), json!({}), "t", "").unwrap();
+            sys.machine_reg_set(key, value, &theirs).unwrap();
+            assert_eq!(
+                e.revert(&row(&j, row_id)),
+                RevertOutcome::Superseded,
+                "{id}"
+            );
+            assert_eq!(sys.machine_value(key, value), Some(theirs), "{id}");
+        }
+    }
 }
