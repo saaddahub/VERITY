@@ -37,7 +37,7 @@ const MAX_AGENT_PARAMS: usize = 8 * 1024;
 const MAX_AGENT_SNAPSHOT: usize = 64 * 1024;
 /// Most journal rows `journal.list` returns (the newest).
 const MAX_JOURNAL_ROWS: usize = 500;
-const SETTING_RESTORE_POINT: &str = "actions.restore_point_done";
+pub const SETTING_RESTORE_POINT: &str = "actions.restore_point_done";
 /// First run (docs/10-ui.md): finished, and the Session Mode consent answer
 /// ("accepted <utc>" or "declined <utc>").
 const SETTING_FIRST_RUN: &str = "first_run.done";
@@ -247,6 +247,18 @@ fn refuse_rule_apply(id: &str) -> Result<(), RpcError> {
         )),
         _ => Ok(()),
     }
+}
+
+/// A long-form Lab test changes a setting for the whole PC, so it needs an
+/// elevated client like any machine-wide change (docs/09-safety.md, 5).
+fn lab_admin(caller: &Caller, changes_the_pc: bool) -> Result<(), RpcError> {
+    if changes_the_pc && !caller.elevated {
+        return Err(RpcError::new(
+            FORBIDDEN,
+            "this test changes a setting for the whole PC, so it needs Verity run as administrator",
+        ));
+    }
+    Ok(())
 }
 
 fn need_admin(caller: &Caller) -> Result<(), RpcError> {
@@ -1226,6 +1238,7 @@ impl Handler for Service {
             }
             "lab.start" => {
                 let i: IdParams = params(p)?;
+                lab_admin(caller, self.lab.changes_the_pc(i.id))?;
                 self.lab.start(i.id).await.map_err(invalid)
             }
             "lab.abort" => {
@@ -1233,7 +1246,11 @@ impl Handler for Service {
                 self.lab.abort(i.id).await.map_err(invalid)?;
                 self.lab.get(i.id).map_err(invalid)
             }
-            "lab.keep" => params::<IdParams>(p).and_then(|i| self.lab.keep(i.id).map_err(invalid)),
+            "lab.keep" => {
+                let i: IdParams = params(p)?;
+                lab_admin(caller, self.lab.changes_the_pc(i.id))?;
+                self.lab.keep(i.id).map_err(invalid)
+            }
             "lab.plan" => {
                 let h: LabPlanParams = params(p)?;
                 Ok(self.lab.plan_hint(h.game_id, &h.scene))

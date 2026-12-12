@@ -24,6 +24,7 @@ use verity_store::{ExperimentRow, NewSession, RunRow, Store};
 use verity_sys::actions::WinActionSys;
 use verity_sys::pdh::PdhCounters;
 use verity_sys::process::{qpc_freq, WinProcesses};
+use verity_sys::restore::RestorePoint;
 use verity_sys::WinSystemInfo;
 use verity_telemetry::capture::{self, CaptureConfig};
 
@@ -86,6 +87,9 @@ struct Job {
     practiced: HashSet<i64>,
     /// The last run's outcome or error, per experiment.
     last: Option<(i64, Value)>,
+    /// Experiments whose user was told there is no restore point; pressing
+    /// Start again goes on without one (docs/09-safety.md, 1.4).
+    without_restore: HashSet<i64>,
 }
 
 #[derive(Clone)]
@@ -129,6 +133,13 @@ impl Lab {
 
     pub fn foreground(&self, pid: u32) {
         *lock(&self.foreground) = Some(pid);
+    }
+
+    /// The experiment applies a catalog change that outlives the session (a
+    /// long-form test), so only an elevated client may run or keep it.
+    pub fn changes_the_pc(&self, id: i64) -> bool {
+        self.load(id)
+            .is_ok_and(|(e, proto, _)| proto.plan.mode == Mode::LongForm && e.action_id != MANUAL)
     }
 
     /// A run (with the change possibly applied) is in progress.
@@ -318,6 +329,9 @@ impl Lab {
             return Err("every run is done".into());
         }
         if proto.plan.mode == Mode::LongForm {
+            if e.action_id != MANUAL {
+                self.restore_point(id).await?;
+            }
             let arm = slot.map_or(Arm::A, |(_, _, a)| a);
             if let Some(text) = self.long_form_ready(&e, &proto, arm)? {
                 return Err(text);
@@ -743,6 +757,32 @@ impl Lab {
             }
             Ok(())
         })
+    }
+
+    /// A long-form change is persistent: the first one on this PC gets a
+    /// restore point, or the user's go-ahead without one.
+    async fn restore_point(&self, id: i64) -> Result<(), String> {
+        let key = crate::methods::SETTING_RESTORE_POINT;
+        if lock(&self.store).setting(key).map_err(err)?.is_some() {
+            return Ok(());
+        }
+        let made = tokio::task::spawn_blocking(|| {
+            verity_sys::restore::create("Verity: before its first change")
+        })
+        .await
+        .map_err(err)?;
+        let status = match &made {
+            Ok(RestorePoint::Created) => "created",
+            Ok(RestorePoint::Skipped) => "skipped",
+            Ok(RestorePoint::Disabled) => "disabled",
+            Err(_) => "failed",
+        };
+        if status == "created" || lock(&self.job).without_restore.contains(&id) {
+            lock(&self.store).set_setting(key, status).map_err(err)?;
+            return Ok(());
+        }
+        lock(&self.job).without_restore.insert(id);
+        Err("Windows did not make a restore point (System Restore is off, or it already made one today). Verity makes one before its first lasting change. Press Start again to go on without it.".into())
     }
 
     /// Puts a long-form change back when the experiment ends.
