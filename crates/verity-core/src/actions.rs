@@ -142,6 +142,9 @@ pub trait ActionSys: Send + Sync {
     /// when this Windows has no power-mode API.
     fn power_overlay(&self) -> Result<Option<String>, OsError>;
     fn set_power_overlay(&self, guid: &str) -> Result<(), OsError>;
+    /// Hardware-accelerated GPU scheduling now: None when no graphics
+    /// adapter supports it, else whether a supporting adapter has it on.
+    fn hags(&self) -> Result<Option<bool>, OsError>;
     /// The active power plan's GUID, lowercase.
     fn active_scheme(&self) -> Result<String, OsError>;
     fn set_active_scheme(&self, guid: &str) -> Result<(), OsError>;
@@ -209,7 +212,9 @@ pub const DO_POLICY_KEY: &str = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOp
 /// Where "Do not use NLA" lives (`net.qos_nla`, Microsoft KB 2733528).
 pub const TCPIP_QOS_KEY: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip\QoS";
 /// The only `HKEY_LOCAL_MACHINE` keys `machine_reg_*` may touch.
-pub const MACHINE_KEYS: [&str; 2] = [DO_POLICY_KEY, TCPIP_QOS_KEY];
+/// Hardware-accelerated GPU scheduling (`gpu.hags_toggle`), value `HwSchMode`.
+pub const GRAPHICS_DRIVERS_KEY: &str = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+pub const MACHINE_KEYS: [&str; 3] = [DO_POLICY_KEY, TCPIP_QOS_KEY, GRAPHICS_DRIVERS_KEY];
 
 /// One QoS policy matching an app by its file name (outbound traffic only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,6 +10,7 @@ pub mod etw;
 pub mod evtlog;
 pub mod files;
 pub mod games;
+pub mod gpu;
 pub mod ifeo;
 pub mod memory;
 pub mod netctl;

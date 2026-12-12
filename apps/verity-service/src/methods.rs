@@ -241,6 +241,10 @@ fn refuse_rule_apply(id: &str) -> Result<(), RpcError> {
         "sched.game_priority" => Err(invalid(
             "the game's priority is set by Session Mode; turn it on for the game's profile",
         )),
+        // Needs a restart per change: only a long-form Lab experiment sets it.
+        "gpu.hags_toggle" => Err(invalid(
+            "GPU scheduling is tested with a long-form Lab experiment, which asks before each restart",
+        )),
         _ => Ok(()),
     }
 }

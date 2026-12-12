@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use verity_core::actions::{
     ActionSys, Executor, ProcKey, RegValue, Scope, StartupPlace, Throttle, EXECUTION_SPEED,
-    PROC_BOOST_MODE, PROC_EPP, PROC_MIN_CORES, PROC_MIN_STATE, SESSION_SCHEME,
+    GRAPHICS_DRIVERS_KEY, PROC_BOOST_MODE, PROC_EPP, PROC_MIN_CORES, PROC_MIN_STATE,
+    SESSION_SCHEME,
 };
 
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
@@ -22,7 +23,7 @@ pub const SESSION_ORDER: [&str; 8] = [
     "sched.game_priority",
 ];
 
-pub fn all() -> [&'static dyn Action; 19] {
+pub fn all() -> [&'static dyn Action; 20] {
     [
         &SessionScheme,
         &PowerOverlay,
@@ -36,6 +37,7 @@ pub fn all() -> [&'static dyn Action; 19] {
         &GameMode,
         &DxGlobal,
         &StartupDisable,
+        &HagsToggle,
         &IfeoPriority,
         &crate::rules::RuleApply,
         &crate::net::AppDscp,
@@ -1035,6 +1037,96 @@ impl Action for GamePriority {
     }
 }
 
+/* ---------------- gpu.hags_toggle ---------------- */
+
+const HWSCH: &str = "HwSchMode";
+const HWSCH_ON: u32 = 2;
+const HWSCH_OFF: u32 = 1;
+
+pub struct HagsToggle;
+
+static HAGS_TOGGLE: ActionInfo = ActionInfo {
+    id: "gpu.hags_toggle",
+    title: "Turn hardware-accelerated GPU scheduling on or off",
+    scope: Scope::Persistent,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: true,
+    default_enabled: false,
+    what: "Sets the Windows switch for hardware-accelerated GPU scheduling, which lets the graphics card manage its own work queue.",
+    why: "On some PCs it lowers latency and steadies frame times; on others it does the opposite. Only a long-form Lab test on this PC can tell.",
+    downside: "Takes effect only after a restart. Used by the long-form Lab, which asks before each restart.",
+    undo: "Verity puts the previous setting back; it takes effect after the next restart.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct HagsParams {
+    on: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct HagsSnap {
+    value: Option<u32>,
+}
+
+fn hwsch(sys: &dyn ActionSys) -> Result<Option<u32>, ActionError> {
+    Ok(match sys.machine_reg_get(GRAPHICS_DRIVERS_KEY, HWSCH)? {
+        Some(RegValue::Dword(v)) => Some(v),
+        _ => None,
+    })
+}
+
+impl Action for HagsToggle {
+    fn info(&self) -> &'static ActionInfo {
+        &HAGS_TOGGLE
+    }
+    fn prepare(&self, _: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
+        let p: HagsParams = params(&v)?;
+        Ok(json!(p))
+    }
+    fn plan(&self, sys: &dyn ActionSys, v: &Value) -> Result<String, ActionError> {
+        let p: HagsParams = params(v)?;
+        let Some(now) = sys.hags()? else {
+            return Err(na(
+                "no graphics adapter here supports hardware-accelerated GPU scheduling",
+            ));
+        };
+        let want = if p.on { HWSCH_ON } else { HWSCH_OFF };
+        let cur = hwsch(sys)?;
+        if cur == Some(want) || (cur.is_none() && now == p.on) {
+            return Err(na(if p.on {
+                "GPU scheduling is already on"
+            } else {
+                "GPU scheduling is already off"
+            }));
+        }
+        let was = cur.map_or("not set".into(), |c| c.to_string());
+        Ok(format!(
+            "HKLM\\{GRAPHICS_DRIVERS_KEY}: {HWSCH} = {want} ({}; was {was}). Takes effect after a restart.",
+            if p.on { "on" } else { "off" }
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(HagsSnap { value: hwsch(sys)? }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, v: &Value) -> Result<(), ActionError> {
+        let p: HagsParams = params(v)?;
+        let want = if p.on { HWSCH_ON } else { HWSCH_OFF };
+        Ok(sys.machine_reg_set(GRAPHICS_DRIVERS_KEY, HWSCH, &RegValue::Dword(want))?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
+        let p: HagsParams = params(v)?;
+        Ok(hwsch(sys)? == Some(if p.on { HWSCH_ON } else { HWSCH_OFF }))
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: HagsSnap = snapshot_of(snap)?;
+        Ok(match s.value {
+            Some(v) => sys.machine_reg_set(GRAPHICS_DRIVERS_KEY, HWSCH, &RegValue::Dword(v)),
+            None => sys.machine_reg_delete(GRAPHICS_DRIVERS_KEY, HWSCH),
+        }?)
+    }
+}
+
 /* ---------------- sched.game_priority_ifeo ---------------- */
 
 /// `CpuPriorityClass` for Above normal. **(verify)** with the admin test
@@ -1307,6 +1399,38 @@ mod tests {
         assert_eq!(
             e.revert(&j.journal_get(row).unwrap().unwrap()),
             RevertOutcome::Superseded
+        );
+    }
+
+    #[test]
+    fn hags_round_trip_and_capability() {
+        let sys = FakeSys::default();
+        let a = find("gpu.hags_toggle").unwrap();
+        assert!(a.info().needs_reboot);
+        // No supporting adapter: not offered.
+        assert!(matches!(
+            a.plan(&sys, &json!({"on": true})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        sys.set_hags(Some(true));
+        // On by Windows' default and asked on: nothing to do.
+        assert!(matches!(
+            a.plan(&sys, &json!({"on": true})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        round_trip(
+            &sys,
+            "gpu.hags_toggle",
+            json!({"on": false}),
+            |s| {
+                s.machine_reg_set(GRAPHICS_DRIVERS_KEY, "HwSchMode", &RegValue::Dword(2))
+                    .unwrap()
+            },
+            |s| {
+                s.machine_reg_get(GRAPHICS_DRIVERS_KEY, "HwSchMode")
+                    .unwrap()
+                    .is_none()
+            },
         );
     }
 

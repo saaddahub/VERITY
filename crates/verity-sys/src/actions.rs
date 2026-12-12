@@ -567,6 +567,12 @@ impl ActionSys for WinActionSys {
         }
     }
 
+    fn hags(&self) -> Result<Option<bool>, OsError> {
+        let caps = crate::gpu::hags()?;
+        let supported: Vec<_> = caps.iter().filter(|c| c.supported).collect();
+        Ok((!supported.is_empty()).then(|| supported.iter().any(|c| c.enabled)))
+    }
+
     fn active_scheme(&self) -> Result<String, OsError> {
         let mut p: *mut GUID = std::ptr::null_mut();
         // SAFETY: `p` is an out-pointer; Windows allocates the GUID.

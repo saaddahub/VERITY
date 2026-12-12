@@ -35,6 +35,7 @@ struct State {
     /// Power plans: GUID to processor setting values; and the active one.
     schemes: HashMap<String, HashMap<String, u32>>,
     active: String,
+    hags: Option<bool>,
 }
 
 #[derive(Default)]
@@ -138,6 +139,9 @@ impl FakeSys {
             values.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
         );
         s.active = guid.into();
+    }
+    pub fn set_hags(&self, v: Option<bool>) {
+        self.s().hags = v;
     }
     pub fn has_scheme(&self, guid: &str) -> bool {
         self.s().schemes.contains_key(guid)
@@ -256,6 +260,9 @@ impl ActionSys for FakeSys {
         }
         s.overlay = Some(guid.into());
         Ok(())
+    }
+    fn hags(&self) -> Result<Option<bool>, OsError> {
+        Ok(self.s().hags)
     }
     fn active_scheme(&self) -> Result<String, OsError> {
         Ok(self.s().active.clone())

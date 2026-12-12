@@ -108,7 +108,7 @@ Background actions never touch:
 | ID | What it does | Mechanism | Risk | Default |
 |---|---|---|---|---|
 | `sched.game_priority_ifeo` | Sets a per-exe default priority without ever opening the game process | `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\<exe>\PerfOptions`, `CpuPriorityClass` = 6 (Above normal) **(verify: admin test `ifeo_priority` starts a process and reads its class)**. The key path is a constant in `verity-sys::ifeo`; `<exe>` must be a bare file name. The service accepts only a library game outside strict passive mode, and never overrules a priority someone else set. Undo removes the value, and `PerfOptions` and the exe key when nothing else is in them. | Medium | Off; Lab first |
-| `gpu.hags_toggle` | Toggles hardware-accelerated GPU scheduling | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, `HwSchMode`; needs reboot | Medium | Off; Lab long-form only; ask the human |
+| `gpu.hags_toggle` | Toggles hardware-accelerated GPU scheduling | `HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`, `HwSchMode` (2 on, 1 off; absent = driver default); needs reboot. Offered only when an adapter reports support through `D3DKMTQueryAdapterInfo(KMTQAITYPE_WDDM_2_7_CAPS)` (probe `hags`: RTX 3050 supported and on, 2026-12-12). `actions.apply` refuses it. Owner approved 2026-12-12. | Medium | Off; Lab long-form only; ask the human |
 
 ### Experimental (off, hidden behind an "experimental" setting, Lab only)
 
