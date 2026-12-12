@@ -8,6 +8,7 @@ export const kindLabel: Record<string, string> = {
   isr: "Driver interrupt",
   hard_fault: "Memory read back from disk",
   disk_io: "Disk activity",
+  disk_burst: "Heavy disk use",
   cpu_burst: "Background CPU use",
   proc_start: "Program started",
   throttle: "CPU slowed by power or heat",

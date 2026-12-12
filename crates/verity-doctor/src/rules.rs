@@ -1,4 +1,5 @@
-//! The M2 rule set: D001–D003, D010–D013, D020, D024–D026, D040, D050–D052.
+//! The rule set: D001–D003, D010–D013, D020, D024–D026, D030–D034, D040,
+//! D050–D052.
 
 use serde_json::{json, Value};
 use verity_core::{CoreKind, Gpu, SystemInfo};
@@ -64,6 +65,31 @@ pub static RULES: &[Rule] = &[
         id: "D026",
         kind: RuleKind::Static,
         eval: d026,
+    },
+    Rule {
+        id: "D030",
+        kind: RuleKind::Session,
+        eval: d030,
+    },
+    Rule {
+        id: "D031",
+        kind: RuleKind::Session,
+        eval: d031,
+    },
+    Rule {
+        id: "D032",
+        kind: RuleKind::Session,
+        eval: d032,
+    },
+    Rule {
+        id: "D033",
+        kind: RuleKind::Session,
+        eval: d033,
+    },
+    Rule {
+        id: "D034",
+        kind: RuleKind::Session,
+        eval: d034,
     },
     Rule {
         id: "D040",
@@ -540,6 +566,225 @@ fn d020(c: &DoctorContext) -> Option<Finding> {
     ))
 }
 
+/* ---------------- what ran beside the game (D030–D034) ---------------- */
+
+/// A driver's DPC/ISR time counts as a latency spike above this (docs/04-doctor.md).
+const DRIVER_SPIKE_US: f64 = 1000.0;
+/// D033: a background process moving more than this.
+const BACKGROUND_IO_MB_PER_MIN: f64 = 50.0;
+/// Overlay modules by file name (lowercase), and whose overlay each is.
+// (verify) names from the vendors' installs; extend as real sessions show more.
+const OVERLAYS: [(&str, &str); 11] = [
+    ("gameoverlayrenderer64.dll", "Steam overlay"),
+    ("gameoverlayrenderer.dll", "Steam overlay"),
+    ("discordhook64.dll", "Discord overlay"),
+    ("discordhook.dll", "Discord overlay"),
+    ("rtsshooks64.dll", "RivaTuner Statistics Server"),
+    ("rtsshooks.dll", "RivaTuner Statistics Server"),
+    ("nvspcap64.dll", "NVIDIA overlay"),
+    ("eosovh-win64-shipping.dll", "Epic Games overlay"),
+    ("igo64.dll", "EA app overlay"),
+    ("igo32.dll", "EA app overlay"),
+    ("owclient.dll", "Overwolf"),
+];
+
+fn d030(c: &DoctorContext) -> Option<Finding> {
+    let s = c.session.as_ref()?;
+    // (driver, spikes, worst µs)
+    let mut per: Vec<(String, u32, f64)> = Vec::new();
+    for e in events(s, "dpc")
+        .chain(events(s, "isr"))
+        .filter(|e| e.magnitude > DRIVER_SPIKE_US)
+    {
+        match per.iter_mut().find(|p| p.0 == e.subject) {
+            Some(p) => {
+                p.1 += 1;
+                p.2 = p.2.max(e.magnitude);
+            }
+            None => per.push((e.subject.clone(), 1, e.magnitude)),
+        }
+    }
+    per.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)));
+    let (driver, count, worst) = per.first()?.clone();
+    let mut ev = Vec::new();
+    for (d, n, w) in per.iter().take(3) {
+        ev.push(num(format!("{d}: spikes over 1 ms"), *n as f64, ""));
+        ev.push(num(format!("{d}: longest"), w / 1000.0, "ms"));
+    }
+    let class = verity_story::analyze::driver_class(&driver);
+    let device = match class {
+        "network" => "network adapter",
+        "gpu" => "graphics",
+        "storage" => "storage controller",
+        "usb" => "USB",
+        "audio" => "audio",
+        "acpi" => "power management (ACPI)",
+        _ => "device",
+    };
+    let feature = match class {
+        "network" => "Turn off the adapter's power saving in Device Manager, or switch from Wi-Fi to a cable to see if the spikes stop",
+        "audio" => "Turn off audio enhancements and spatial sound for the output device",
+        "usb" => "Unplug USB devices you do not need while playing, one at a time, to find the one that causes it",
+        _ => "If the spikes continue after updating, check the device maker's site for a newer driver than Windows Update offers",
+    };
+    let steps = [
+        format!("Update the {device} driver ({driver}) from the PC or device maker's site"),
+        feature.to_string(),
+    ];
+    Some(finding(
+        "D030",
+        RuleKind::Session,
+        if count >= 20 || worst >= 4000.0 {
+            Severity::High
+        } else {
+            Severity::Medium
+        },
+        Confidence::Medium,
+        format!("The {device} driver {driver} caused latency spikes"),
+        ev,
+        "A driver held the CPU for more than a millisecond at a time while you played. \
+         Frames that need that CPU wait, which shows up as stutter.",
+        Remedy {
+            kind: RemedyKind::Guide,
+            actions: Vec::new(),
+            steps: steps.to_vec(),
+        },
+    ))
+}
+
+/// Minutes covered by a kind's events, and how many there were.
+fn overlap(s: &SessionFacts, kind: &str) -> (f64, usize) {
+    events(s, kind).fold((0.0, 0), |(m, n), e| {
+        (m + secs(s, e.duration_ticks) / 60.0, n + 1)
+    })
+}
+
+fn d031(c: &DoctorContext) -> Option<Finding> {
+    let s = c.session.as_ref()?;
+    let (minutes, n) = overlap(s, "scan");
+    if n == 0 {
+        return None;
+    }
+    Some(finding(
+        "D031",
+        RuleKind::Session,
+        Severity::Medium,
+        Confidence::High,
+        "A security scan ran while you played",
+        vec![num("scans", n as f64, ""), num("time scanning", minutes, "min")],
+        "Microsoft Defender scanned files during the session. A scan reads the disk heavily and \
+         uses CPU time, which can cause stutter. Defender should stay on.",
+        guide(&[
+            "Open Windows Security, Virus & threat protection, and check when scheduled scans run",
+            "In Task Scheduler, under Microsoft > Windows > Windows Defender, move the scheduled scan to a time you do not play",
+        ]),
+    ))
+}
+
+fn d032(c: &DoctorContext) -> Option<Finding> {
+    let s = c.session.as_ref()?;
+    let (minutes, n) = overlap(s, "update");
+    if n == 0 {
+        return None;
+    }
+    Some(finding(
+        "D032",
+        RuleKind::Session,
+        Severity::Medium,
+        Confidence::High,
+        "Windows Update was working while you played",
+        vec![
+            num("update activity", n as f64, ""),
+            num("time updating", minutes, "min"),
+        ],
+        "Windows Update downloaded or installed updates during the session, which uses the disk, \
+         the network and the CPU.",
+        guide(&[
+            "Open Settings, Windows Update, Advanced options, Active hours",
+            "Set active hours to cover the times you usually play",
+        ]),
+    ))
+}
+
+fn d033(c: &DoctorContext) -> Option<Finding> {
+    let s = c.session.as_ref()?;
+    let minutes = s.duration_s / 60.0;
+    if minutes <= 0.0 {
+        return None;
+    }
+    let game = file_name(s.exe_path.as_deref().unwrap_or(&s.exe)).to_ascii_lowercase();
+    let mut per: Vec<(String, f64)> = Vec::new();
+    for e in events(s, "disk_burst")
+        .filter(|e| !system_process(&e.subject) && e.subject.to_ascii_lowercase() != game)
+    {
+        match per.iter_mut().find(|p| p.0 == e.subject) {
+            Some(p) => p.1 += e.magnitude,
+            None => per.push((e.subject.clone(), e.magnitude)),
+        }
+    }
+    per.retain(|p| p.1 / minutes > BACKGROUND_IO_MB_PER_MIN);
+    per.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let top = per.first()?.0.clone();
+    let mut ev = Vec::new();
+    for (name, mb) in per.iter().take(5) {
+        ev.push(num(
+            format!("{name}: disk, at least"),
+            mb / minutes,
+            "MB/min",
+        ));
+    }
+    Some(finding(
+        "D033",
+        RuleKind::Session,
+        Severity::Medium,
+        Confidence::High,
+        format!("{top} used the disk heavily while you played"),
+        ev,
+        "A program other than the game read or wrote a lot of data during the session. \
+         The figure counts only its busiest moments, so the real amount is higher. \
+         Network use is not measured yet.",
+        guide(&[
+            "Pause its sync, download or backup before you play",
+            "Or set it to run at a time you do not play",
+        ]),
+    ))
+}
+
+fn d034(c: &DoctorContext) -> Option<Finding> {
+    let s = c.session.as_ref()?;
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    for e in events(s, "module") {
+        let name = e.subject.to_ascii_lowercase();
+        if let Some((_, who)) = OVERLAYS.iter().find(|(m, _)| *m == name) {
+            if !found.iter().any(|f| f.1 == *who) {
+                found.push((&e.subject, who));
+            }
+        }
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let mut ev = vec![num("overlays loaded", found.len() as f64, "")];
+    ev.extend(found.iter().map(|(m, who)| text(*who, *m)));
+    Some(finding(
+        "D034",
+        RuleKind::Session,
+        Severity::Info,
+        Confidence::High,
+        format!(
+            "{} loaded into the game",
+            found.iter().map(|f| f.1).collect::<Vec<_>>().join(", ")
+        ),
+        ev,
+        "These overlays run inside the game. Most cost little, but some add frame time or stutter. \
+         Verity does not assume either: the Lab can measure the game with one turned off.",
+        guide(&[
+            "In the Lab, start an experiment with \"Something I change myself\" and name the overlay",
+            "Turn the overlay off in its own app when the Lab tells you to",
+        ]),
+    ))
+}
+
 fn d024(c: &DoctorContext) -> Option<Finding> {
     let hdd: Vec<_> = c
         .volumes
@@ -865,6 +1110,83 @@ mod tests {
             .unwrap()
             .value
             .clone()
+    }
+
+    #[test]
+    fn d030_names_the_driver_with_spikes() {
+        let mut c = ctx();
+        let mut evs = vec![ev("dpc", "Netwtw10.sys", 0.002, 2500.0); 3];
+        evs.push(ev("dpc", "quiet.sys", 0.0005, 600.0));
+        c.session = Some(session("standard", evs));
+        let f = fires(&c, "D030").unwrap();
+        assert!(f.title.contains("network adapter") && f.title.contains("Netwtw10.sys"));
+        assert_eq!(
+            val(&f, "Netwtw10.sys: spikes over 1 ms"),
+            EvidenceValue::Number(3.0)
+        );
+        assert!(f.evidence.iter().all(|e| !e.name.starts_with("quiet")));
+        // Light captures have no events to read.
+        c.session = Some(session("light", vec![ev("dpc", "x.sys", 0.01, 9000.0)]));
+        assert!(fires(&c, "D030").is_none());
+    }
+
+    #[test]
+    fn d031_d032_scans_and_updates_during_play() {
+        let mut c = ctx();
+        c.session = Some(session(
+            "standard",
+            vec![ev("scan", "Defender scan", 120.0, 0.0)],
+        ));
+        let f = fires(&c, "D031").unwrap();
+        assert_eq!(val(&f, "time scanning"), EvidenceValue::Number(2.0));
+        assert!(fires(&c, "D032").is_none());
+        c.session = Some(session(
+            "standard",
+            vec![ev("update", "Windows Update install", 30.0, 0.0)],
+        ));
+        assert!(fires(&c, "D032").is_some());
+        assert!(fires(&c, "D031").is_none());
+    }
+
+    #[test]
+    fn d033_background_disk_use_over_50_mb_a_minute() {
+        let mut c = ctx();
+        // 100 s session: 100 MB is 60 MB/min, 80 MB is 48 MB/min.
+        let mut evs = vec![ev("disk_burst", "OneDrive.exe", 0.25, 50.0); 2];
+        evs.push(ev("disk_burst", "backup.exe", 0.25, 80.0));
+        evs.push(ev("disk_burst", "game.exe", 0.25, 900.0));
+        evs.push(ev("disk_io", "OneDrive.exe", 0.3, 300.0)); // a slow read, in ms
+        c.session = Some(session("standard", evs));
+        let f = fires(&c, "D033").unwrap();
+        assert!(f.title.starts_with("OneDrive.exe"));
+        assert_eq!(
+            val(&f, "OneDrive.exe: disk, at least"),
+            EvidenceValue::Number(60.0)
+        );
+        assert!(f
+            .evidence
+            .iter()
+            .all(|e| !e.name.starts_with("backup") && !e.name.starts_with("game")));
+    }
+
+    #[test]
+    fn d034_lists_overlays_once_each() {
+        let mut c = ctx();
+        let m = |name: &str| ev("module", name, 0.0, 0.0);
+        c.session = Some(session(
+            "standard",
+            vec![
+                m("GameOverlayRenderer64.dll"),
+                m("gameoverlayrenderer.dll"),
+                m("DiscordHook64.dll"),
+                m("d3d11.dll"),
+            ],
+        ));
+        let f = fires(&c, "D034").unwrap();
+        assert_eq!(val(&f, "overlays loaded"), EvidenceValue::Number(2.0));
+        assert_eq!(f.severity, Severity::Info);
+        c.session = Some(session("standard", vec![m("d3d11.dll")]));
+        assert!(fires(&c, "D034").is_none());
     }
 
     #[test]
