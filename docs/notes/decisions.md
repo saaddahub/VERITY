@@ -2,6 +2,44 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-12 — M8 finished and M9 Release: what was built
+
+- **`power.session_scheme`** (owner: "anything that lets the user have extra
+  power"): during a session Verity copies the active plan to a fixed GUID,
+  "Verity game session", with minimum processor state 100%, EPP 0, boost
+  aggressive and minimum cores 100%, AC only, and switches to it; the revert
+  switches back and deletes the copy. It is not core unparking: no parking
+  registry values are written and the plan is Windows' own copy. Not
+  applicable when the active plan is already at those values (this PC's
+  "Turbo" plan).
+- **`gpu.hags_toggle`** writes `HwSchMode` (2 on, 1 off; absent means the
+  driver default) and needs a restart. Capability comes from
+  `D3DKMTQueryAdapterInfo(KMTQAITYPE_WDDM_2_7_CAPS)`. `actions.apply`
+  refuses it: it runs only inside a long-form Lab test, or when the user
+  keeps one that improved things.
+- **Long-form Lab**: 6+ blocks, 3 runs per boot, each arm of a block one
+  boot; the rigorous analysis on the per-boot means. Verity applies or
+  undoes the change after the boot's last run and asks the user to restart;
+  a run counts only on a later boot (boot time from `GetTickCount64`) and,
+  for GPU scheduling, only when the driver reports the wanted state. Because
+  the change is persistent it gets the first-change restore point (or the
+  user's go-ahead without one) and needs an elevated client. Owner approved
+  restarts that the user confirms each time; Verity never restarts the PC.
+- **Installer**: Tauri's NSIS bundle, per-machine, with hooks that call
+  `verity setup`, so install and uninstall logic is Rust, not NSIS script.
+  The uninstaller keeps `%ProgramData%\Verity` unless the user ticks
+  "Delete the application data", so a reinstall still has the journal.
+  Upgrades skip the undo. Tauri downloads NSIS at build time; nothing is
+  downloaded at install or run time.
+- **Licence notices** list every crate in the Windows dependency graph
+  (build and test tools included, so the list is a superset) and the npm
+  production packages, plus PresentMon's licence in full.
+- **Network check**: the checklist asks for a firewall log; the admin script
+  samples every Verity process's TCP and UDP endpoints instead, which needs
+  no firewall change. The firewall-log check stays manual.
+- **Safety gap closed**: the long-form Lab could have let a standard-user
+  app make a machine-wide change; `lab.start` and `lab.keep` now refuse it.
+
 ## 2026-12-12 — M8 Depth: what was built and where it differs from the spec
 
 - **Doctor D030–D034** (driver latency spikes, Defender scans, Windows

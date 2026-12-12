@@ -236,7 +236,31 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - In the real app: first run on a fresh data folder; closing the window
   leaves the tray running; panic from the tray and the hotkey.
 
-## M8 — Depth: built in part, admin checks pending (2026-12-12)
+## M9 — Release: built, gate checks pending (2026-12-12)
+
+**Works**
+- NSIS installer (`tools\release.ps1`; `target\release\bundle\nsis\Verity_0.1.0_x64-setup.exe`,
+  5.7 MiB, built here): per-machine install to `C:\Program Files\Verity`,
+  bundles the CLI, the service, PresentMon (hash checked before the build),
+  the user guide and `THIRD-PARTY-NOTICES.txt` (`tools\notices.ps1`).
+- Installer hooks call `verity setup install` (registers and starts the
+  service from the install folder) and `verity setup remove [--purge]`
+  (undo everything through the journal, then switch away from and delete a
+  leftover "Verity game session" plan, remove the Run entry and the
+  service). An upgrade (`/UPDATE`) only stops the service.
+- Code-signing hook: `VERITY_SIGN_THUMBPRINT` signs both binaries, the app
+  and the installer with SHA-256 and a timestamp; unsigned builds warn.
+- User guide: `docs/user-guide.md` (shipped in the install folder).
+- Safety checklist automation: see `docs/09-safety.md` section 8.
+
+**Pending**
+- Owner, elevated: `tools\m9-admin.ps1` (silent install, kill tests against
+  the installed service with a network watch, silent uninstall and a trace
+  check). Then the roadmap acceptance on a fresh Windows 11 and a fresh
+  Windows 10 22H2 VM, the power-loss test and the firewall-log check.
+- A code-signing certificate from the owner.
+
+## M8 — Depth: built, admin checks pending (2026-12-12)
 
 **Works (tests pass)**
 - Doctor D030–D034 with fire, near-miss and missing-data tests.
@@ -254,8 +278,15 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - `tools\m8-admin.ps1`: the handle audit (strict passive game never opened)
   and the IFEO priority round trip.
 
-**Not built**: long-form Lab and `power.session_scheme` (owner's decision
-needed); optional native frame capture and live monitor.
+**Added later the same day (owner approved)**: `power.session_scheme` (a
+full-speed copy of the active plan during sessions), `gpu.hags_toggle` and
+the long-form Lab protocol across restarts (three runs per boot, Verity asks
+for each restart and never restarts the PC). Verified here: the session plan
+round trip on the real PC (`real.rs` `session_scheme`, unelevated); the HAGS
+probe reads the RTX 3050 as supported and on. A real long-form run is not
+done.
+
+**Not built**: optional native frame capture and live monitor.
 
 ## M7 — The Lab: built, admin checks pending (2026-12-11)
 
