@@ -747,6 +747,7 @@ impl Service {
             .profile(Some(game.id))
             .map_err(store_error)?
             .is_some_and(|j| verity_session::profile::load(Some(&j)).strict_passive);
+        let modules = self.store()?.game_modules(game.id).map_err(store_error)?;
         let running: Vec<String> = verity_core::actions::ActionSys::processes(&WinActionSys)
             .map_err(internal)?
             .into_iter()
@@ -757,6 +758,7 @@ impl Service {
                 exe_path: &game.exe_path,
                 source: &game.source,
                 user_flag,
+                modules: &modules,
             },
             list_dir,
             &running,

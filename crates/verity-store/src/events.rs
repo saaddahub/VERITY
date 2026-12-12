@@ -86,6 +86,19 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("session {id}")))
     }
 
+    /// Every module a game was seen loading in its recorded sessions (kernel
+    /// image-load events, kind `module`), sorted; empty if never watched.
+    pub fn game_modules(&self, game_id: i64) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT e.subject FROM events e JOIN sessions s ON s.id = e.session_id
+             WHERE s.game_id = ?1 AND e.kind = 'module' ORDER BY e.subject",
+        )?;
+        let rows = stmt
+            .query_map([game_id], |r| r.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(rows)
+    }
+
     /// Sessions of the last `days` days during which Defender scanned, newest first.
     pub fn scan_sessions(&self, days: u64) -> Result<Vec<ScanSession>, StoreError> {
         let since = crate::format_utc(crate::unix_now().saturating_sub(days * 86_400));
@@ -169,11 +182,16 @@ mod tests {
             process_start_filetime: 1234,
             game_id: Some(game),
             profile_json: Some("{}"),
-            events: &[ev(300, "dpc"), ev(200, "disk_io")],
+            events: &[ev(300, "dpc"), ev(200, "disk_io"), ev(400, "module")],
         };
         let id = s.insert_session(&new).unwrap();
+        assert_eq!(s.game_modules(game).unwrap(), ["a.sys"]);
+        assert!(s.game_modules(game + 1).unwrap().is_empty());
         let back = s.events(id).unwrap();
-        assert_eq!(back, [ev(200, "disk_io"), ev(300, "dpc")]);
+        assert_eq!(
+            back,
+            [ev(200, "disk_io"), ev(300, "dpc"), ev(400, "module")]
+        );
         assert!(s.events(id + 1).unwrap().is_empty());
 
         let b = s.bounds(id).unwrap();
