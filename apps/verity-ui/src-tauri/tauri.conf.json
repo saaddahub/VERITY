@@ -25,7 +25,33 @@
     }
   },
   "bundle": {
-    "active": false,
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"]
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Verity",
+    "copyright": "Licensed under the Apache License 2.0",
+    "category": "Utility",
+    "shortDescription": "Measures game performance and applies reversible, proven changes.",
+    "licenseFile": "../../../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../../../target/release/verity.exe": "verity.exe",
+      "../../../target/release/verity-service.exe": "verity-service.exe",
+      "../../../tools/presentmon/PresentMon-2.6.0-x64.exe": "PresentMon-2.6.0-x64.exe",
+      "../../../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt",
+      "../../../docs/user-guide.md": "user-guide.md"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./installer/hooks.nsh",
+        "displayLanguageSelector": false
+      }
+    }
   }
 }
