@@ -51,6 +51,7 @@ pub fn kind_label(kind: &str) -> &'static str {
         "isr" => "Driver interrupt (ISR)",
         "hard_fault" => "Memory read from disk",
         "disk_io" => "Disk activity",
+        "disk_burst" => "Heavy disk use",
         "cpu_burst" => "Background CPU use",
         "proc_start" => "Program started",
         "throttle" => "CPU slowed (power or heat)",

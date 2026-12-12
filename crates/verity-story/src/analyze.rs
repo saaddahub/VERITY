@@ -10,11 +10,12 @@ pub use verity_core::telemetry::SysEvent as StoryEvent;
 
 /// Event kinds Frame Story tests as candidate causes (step 2). Other stored
 /// events (session bookkeeping, capture gaps) are not candidates.
-pub const CANDIDATE_KINDS: [&str; 13] = [
+pub const CANDIDATE_KINDS: [&str; 14] = [
     "dpc",
     "isr",
     "hard_fault",
     "disk_io",
+    "disk_burst",
     "cpu_burst",
     "proc_start",
     "throttle",
@@ -108,7 +109,7 @@ pub fn influence_ticks(kind: &str, duration_ticks: u64, freq: u64) -> u64 {
     match kind {
         "dpc" | "isr" => duration_ticks + s(20.0 * MS),
         "hard_fault" => s(100.0 * MS),
-        "disk_io" => duration_ticks + s(50.0 * MS),
+        "disk_io" | "disk_burst" => duration_ticks + s(50.0 * MS),
         "proc_start" => s(1.0),
         "throttle" => duration_ticks.min(s(10.0)),
         "power_source" => s(3.0),
@@ -233,7 +234,9 @@ pub fn remedy(kind: &str, subject: &str) -> Remedy {
         id: id.into(),
     };
     match kind {
-        "cpu_burst" | "disk_io" | "proc_start" => r("throttle", "background.process"),
+        "cpu_burst" | "disk_io" | "disk_burst" | "proc_start" => {
+            r("throttle", "background.process")
+        }
         "gpu_other" => r("guide", "background.gpu"),
         "dpc" | "isr" => r("guide", &format!("driver.{}", driver_class(subject))),
         "scan" => r("guide", "schedule.defender"),

@@ -5,7 +5,7 @@
 //! by `tools/probes/src/bin/etw.rs`; see docs/notes/decisions.md. Decoding is
 //! pure and bounds-checked: a short or unexpected payload yields nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use verity_core::telemetry::SysEvent;
 use verity_sys::etw::{read, EtwEvent};
@@ -129,7 +129,10 @@ pub struct Collector {
     dpc: HashMap<(String, bool), Bucket>,
     /// Per process: (window start, faults in it, index of its event once emitted).
     faults: HashMap<u32, (u64, u32, Option<usize>)>,
-    disk: HashMap<u32, (u64, u64)>,
+    /// Per process: (window start, bytes in it, index of its burst event once emitted).
+    disk: HashMap<u32, (u64, u64, Option<usize>)>,
+    /// Modules the game loaded, each recorded once (D034, strict passive).
+    game_modules: HashSet<String>,
     /// Index of the latest single event per (kind, subject), for joining.
     last_single: HashMap<(&'static str, String), usize>,
     pub events: Vec<SysEvent>,
@@ -153,6 +156,7 @@ impl Collector {
             dpc: HashMap::new(),
             faults: HashMap::new(),
             disk: HashMap::new(),
+            game_modules: HashSet::new(),
             last_single: HashMap::new(),
             events: Vec::new(),
             unattributed: 0,
@@ -248,10 +252,26 @@ impl Collector {
         ) else {
             return;
         };
+        let name_off = if e.is_64bit { 56 } else { 36 };
         if pid != 0 {
+            // The game's own modules: overlays (D034) and anti-cheat
+            // (strict passive), read from the trace without opening the game.
+            if pid == self.game_pid {
+                if let Some((path, _)) = read::wstr_at(e.data, name_off) {
+                    let name = file_name(&path).to_string();
+                    if self.game_modules.insert(name.to_ascii_lowercase()) {
+                        self.push(SysEvent {
+                            qpc: e.qpc,
+                            duration_ticks: 0,
+                            kind: "module".into(),
+                            subject: name,
+                            magnitude: 0.0,
+                        });
+                    }
+                }
+            }
             return;
         }
-        let name_off = if e.is_64bit { 56 } else { 36 };
         if let Some((path, _)) = read::wstr_at(e.data, name_off) {
             self.modules.push((
                 base,
@@ -391,20 +411,29 @@ impl Collector {
         };
         let span = self.ticks_ms(DISK_WINDOW_MS);
         let window = start - start % span.max(1);
-        let entry = self.disk.entry(pid).or_insert((window, 0));
+        let entry = self.disk.entry(pid).or_insert((window, 0, None));
         if entry.0 != window {
-            *entry = (window, 0);
+            *entry = (window, 0, None);
         }
-        let before = entry.1;
         entry.1 += size as u64;
-        if before <= DISK_BURST_BYTES && entry.1 > DISK_BURST_BYTES {
-            self.push(SysEvent {
-                qpc: window,
-                duration_ticks: span,
-                kind: "disk_io".into(),
-                subject,
-                magnitude: DISK_BURST_BYTES as f64 / 1_048_576.0,
-            });
+        let (bytes, emitted) = (entry.1, entry.2);
+        let mb = bytes as f64 / 1_048_576.0;
+        // A burst's magnitude is the MB its window moved so far (D033).
+        match emitted {
+            Some(i) => self.events[i].magnitude = mb,
+            None if bytes > DISK_BURST_BYTES => {
+                let i = self.push(SysEvent {
+                    qpc: window,
+                    duration_ticks: span,
+                    kind: "disk_burst".into(),
+                    subject,
+                    magnitude: mb,
+                });
+                if let Some(e) = self.disk.get_mut(&pid) {
+                    e.2 = i;
+                }
+            }
+            None => {}
         }
     }
 
@@ -553,6 +582,30 @@ mod tests {
     }
 
     #[test]
+    fn the_games_modules_are_recorded_once() {
+        let mut c = collector(); // game pid 100
+        for (pid, path) in [
+            (100, r"\Device\X\Game\GameOverlayRenderer64.dll"),
+            (100, r"\Device\X\Game\gameoverlayrenderer64.dll"),
+            (55, r"\Device\X\other.dll"),
+        ] {
+            c.feed(&ev(
+                IMAGE,
+                10,
+                5,
+                &image(0x7ff6_1000_0000, 0x1000, pid, path),
+            ));
+        }
+        let (events, _) = c.finish();
+        let got: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == "module")
+            .map(|e| e.subject.as_str())
+            .collect();
+        assert_eq!(got, ["GameOverlayRenderer64.dll"]);
+    }
+
+    #[test]
     fn dpc_singles_and_buckets_are_attributed_to_drivers() {
         let mut c = collector();
         let netw = 0xfffff800_10000500;
@@ -625,10 +678,11 @@ mod tests {
             [
                 ("hard_fault", "stress.exe"),
                 ("disk_io", "stress.exe"),
-                ("disk_io", "stress.exe"),
+                ("disk_burst", "stress.exe"),
                 ("disk_io", "System"),
             ]
         );
+        assert_eq!(events[2].magnitude, 25.0); // all 25 MB of the window
         assert_eq!(events[0].magnitude, 6.0);
         assert_eq!(events[1].qpc, 20_000_000); // start = completion − response time
     }
