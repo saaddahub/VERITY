@@ -19,12 +19,13 @@ use verity_core::metrics::Frame;
 use verity_core::telemetry::{CaptureGap, SessionSummary, SysEvent};
 
 /// Numbered migrations; `PRAGMA user_version` records how many have run.
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     include_str!("migrations/001_initial.sql"),
     include_str!("migrations/002_session_mode.sql"),
     include_str!("migrations/003_journal.sql"),
     include_str!("migrations/004_game_removed.sql"),
     include_str!("migrations/005_rules.sql"),
+    include_str!("migrations/006_session_cache.sql"),
 ];
 /// Roughly this much play time per frame chunk.
 const CHUNK_SECONDS: u64 = 10;

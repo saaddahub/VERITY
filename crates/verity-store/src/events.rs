@@ -99,6 +99,45 @@ impl Store {
         Ok(rows)
     }
 
+    /// Keeps a JSON result of `kind` ("story", "doctor") for a session,
+    /// replacing any.
+    pub fn put_session_cache(
+        &self,
+        session_id: i64,
+        kind: &str,
+        body: &str,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO session_cache (session_id, kind, body) VALUES (?1, ?2, ?3)",
+            params![session_id, kind, body],
+        )?;
+        Ok(())
+    }
+
+    /// Kept results of `kind` for up to `limit` sessions up to and including
+    /// `session_id`, oldest first, as (session id, JSON): of game `game_id`,
+    /// or of every game when None.
+    pub fn session_cache_before(
+        &self,
+        session_id: i64,
+        kind: &str,
+        game_id: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<(i64, String)>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.session_id, c.body FROM session_cache c JOIN sessions s ON s.id = c.session_id
+             WHERE c.session_id <= ?1 AND c.kind = ?2 AND (?3 IS NULL OR s.game_id = ?3)
+             ORDER BY c.session_id DESC LIMIT ?4",
+        )?;
+        let mut rows = stmt
+            .query_map(params![session_id, kind, game_id, limit as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<Result<Vec<(i64, String)>, _>>()?;
+        rows.reverse();
+        Ok(rows)
+    }
+
     /// Sessions of the last `days` days during which Defender scanned, newest first.
     pub fn scan_sessions(&self, days: u64) -> Result<Vec<ScanSession>, StoreError> {
         let since = crate::format_utc(crate::unix_now().saturating_sub(days * 86_400));
@@ -232,6 +271,35 @@ mod tests {
                 started_utc: now,
                 game: Some("G".into()),
             }]
+        );
+
+        // Cached results: oldest first, bounded, by kind, by game or across all.
+        let other = s
+            .insert_session(&crate::NewSession {
+                game_id: None,
+                ..new
+            })
+            .unwrap();
+        for (sid, j) in [(id, "a"), (scanned, "b"), (other, "c")] {
+            s.put_session_cache(sid, "story", j).unwrap();
+        }
+        s.put_session_cache(id, "story", "a2").unwrap();
+        s.put_session_cache(id, "doctor", "d").unwrap();
+        let bodies = |v: Vec<(i64, String)>| v.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
+        assert_eq!(
+            bodies(
+                s.session_cache_before(other, "story", Some(game), 20)
+                    .unwrap()
+            ),
+            ["a2", "b"]
+        );
+        assert_eq!(
+            bodies(s.session_cache_before(other, "story", None, 2).unwrap()),
+            ["b", "c"]
+        );
+        assert_eq!(
+            s.session_cache_before(id, "doctor", None, 20).unwrap(),
+            [(id, "d".to_string())]
         );
     }
 }
