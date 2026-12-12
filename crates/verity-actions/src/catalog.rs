@@ -10,22 +10,24 @@ use verity_core::actions::{
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
 
 /// Session actions in the order a session applies them.
-pub const SESSION_ORDER: [&str; 6] = [
+pub const SESSION_ORDER: [&str; 7] = [
     "power.session_overlay",
     "services.session_pause",
     "memory.standby_purge",
     "net.do_background_limit",
     "sched.background_ecoqos",
     "sched.background_cpusets",
+    "sched.game_priority",
 ];
 
-pub fn all() -> [&'static dyn Action; 17] {
+pub fn all() -> [&'static dyn Action; 18] {
     [
         &PowerOverlay,
         &ServicePause,
         &StandbyPurge,
         &EcoQos,
         &CpuSets,
+        &GamePriority,
         &GpuPreference,
         &MaxRefresh,
         &GameMode,
@@ -878,6 +880,78 @@ impl Action for DxGlobal {
     }
 }
 
+/* ---------------- sched.game_priority ---------------- */
+
+const BASE_NORMAL: i32 = 8;
+const BASE_ABOVE_NORMAL: i32 = 10;
+
+pub struct GamePriority;
+
+static GAME_PRIORITY: ActionInfo = ActionInfo {
+    id: "sched.game_priority",
+    title: "Game at Above normal priority while you play",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Raises the game's CPU priority one step, to Above normal, for the session. Verity opens the game only to set its priority, and never for a game with anti-cheat.",
+    why: "When background work competes for the CPU, the game's threads are scheduled first.",
+    downside: "Background apps, voice chat included, get less CPU while the game is busy. Test it in the Lab first.",
+    undo: "The game goes back to Normal when the session ends, unless something else changed its priority since.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct BaseSnap {
+    base: i32,
+}
+
+impl Action for GamePriority {
+    fn info(&self) -> &'static ActionInfo {
+        &GAME_PRIORITY
+    }
+    fn prepare(&self, sys: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
+        prepare_proc(sys, v)
+    }
+    fn plan(&self, sys: &dyn ActionSys, v: &Value) -> Result<String, ActionError> {
+        let p: ProcParams = params(v)?;
+        match sys.base_priority(p.key())? {
+            BASE_NORMAL => Ok(format!(
+                "{} (pid {}): priority Normal to Above normal",
+                p.name, p.pid
+            )),
+            BASE_ABOVE_NORMAL => Err(na("already at Above normal priority")),
+            // Someone else chose a priority; Verity does not overrule it.
+            b => Err(na(format!("its priority was already changed (base {b})"))),
+        }
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, v: &Value) -> Result<Value, ActionError> {
+        let p: ProcParams = params(v)?;
+        Ok(json!(BaseSnap {
+            base: sys.base_priority(p.key())?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, v: &Value) -> Result<(), ActionError> {
+        let p: ProcParams = params(v)?;
+        Ok(sys.set_priority_class(p.key(), verity_core::actions::ABOVE_NORMAL_PRIORITY)?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
+        let p: ProcParams = params(v)?;
+        Ok(sys.base_priority(p.key())? == BASE_ABOVE_NORMAL)
+    }
+    fn revert(&self, sys: &dyn ActionSys, v: &Value, snap: &Value) -> Result<(), ActionError> {
+        let p: ProcParams = params(v)?;
+        let s: BaseSnap = snapshot_of(snap)?;
+        if s.base != BASE_NORMAL {
+            return Err(ActionError::Journal(format!(
+                "unexpected snapshot: base {}",
+                s.base
+            )));
+        }
+        Ok(sys.set_priority_class(p.key(), verity_core::actions::NORMAL_PRIORITY)?)
+    }
+}
+
 /* ---------------- sched.game_priority_ifeo ---------------- */
 
 /// `CpuPriorityClass` for Above normal. **(verify)** with the admin test
@@ -1478,6 +1552,26 @@ mod tests {
         sys.set_memory(16 * G, 3 * G, 2 * G);
         assert!(matches!(
             a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+    }
+
+    #[test]
+    fn game_priority_round_trip_and_leaves_a_set_priority_alone() {
+        let sys = FakeSys::default();
+        let k = ProcKey { pid: 7, created: 3 };
+        sys.add_proc(k, 1, "game.exe");
+        round_trip(
+            &sys,
+            "sched.game_priority",
+            json!({"pid": 7, "created": 3, "name": "game.exe"}),
+            |s| s.set_prio(k, verity_core::actions::IDLE_PRIORITY, 5),
+            |s| s.prio(k).0 == verity_core::actions::NORMAL_PRIORITY,
+        );
+        sys.set_prio(k, 0x80, 5); // High, set by someone else
+        let a = find("sched.game_priority").unwrap();
+        assert!(matches!(
+            a.plan(&sys, &json!({"pid": 7, "created": 3, "name": "game.exe"})),
             Err(ActionError::NotApplicable(_))
         ));
     }

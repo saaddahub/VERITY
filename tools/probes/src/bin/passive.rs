@@ -30,11 +30,13 @@ fn main() {
             .unwrap_or_default()
     };
     for g in store.games().expect("games") {
+        let modules = store.game_modules(g.id).expect("modules");
         let why = strict_passive(
             &GameFacts {
                 exe_path: &g.exe_path,
                 source: &g.source,
                 user_flag: false,
+                modules: &modules,
             },
             list,
             &running,

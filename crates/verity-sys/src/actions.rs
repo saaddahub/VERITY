@@ -13,8 +13,8 @@ use verity_core::actions::{
 use verity_core::OsError;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, FILETIME,
-    HANDLE,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_SUPPORTED, FILETIME, HANDLE,
 };
 use windows::Win32::Graphics::Gdi::{
     ChangeDisplaySettingsExW, EnumDisplayDevicesW, EnumDisplaySettingsW, CDS_TEST,
@@ -440,6 +440,19 @@ impl ActionSys for WinActionSys {
                 windows::core::Error::from_win32(),
             ))
         }
+    }
+
+    fn base_priority(&self, p: ProcKey) -> Result<i32, ProcError> {
+        let snap = crate::undocumented::process_snapshot()
+            .map_err(ProcError::Os)?
+            .ok_or(ProcError::Os(OsError {
+                api: "NtQuerySystemInformation",
+                code: ERROR_NOT_SUPPORTED.0,
+            }))?;
+        snap.iter()
+            .find(|s| s.pid == p.pid && s.created == p.created)
+            .map(|s| s.base_priority)
+            .ok_or(ProcError::Gone)
     }
 
     fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError> {

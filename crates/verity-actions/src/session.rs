@@ -23,6 +23,11 @@ pub struct Signals {
     pub own_pid: u32,
     pub audio: HashSet<u32>,
     pub recent_foreground: HashSet<u32>,
+    /// The service checked the game and it is not in strict passive mode
+    /// (docs/09-safety.md §2). False by default: no check, no touching.
+    pub game_cleared: bool,
+    /// Why the game is left alone, when it is not cleared.
+    pub hands_off: String,
 }
 
 /// One running session's changes.
@@ -89,6 +94,20 @@ impl SessionRun {
         }
         let procs = eng.sys.processes().unwrap_or_default();
         run.game_session = procs.iter().find(|p| p.key == game).map(|p| p.session);
+        if run.enabled.contains(&"sched.game_priority") {
+            if !signals.game_cleared {
+                run.skip(format!("game priority: {}", signals.hands_off));
+            } else if let (Some(a), Some(g)) = (
+                catalog::find("sched.game_priority"),
+                procs.iter().find(|p| p.key == game),
+            ) {
+                let params = json!({"pid": g.key.pid, "created": g.key.created, "name": g.name});
+                match eng.apply(a, params, &run.txn, "") {
+                    Ok(_) => run.applied += 1,
+                    Err(e) => run.skip(format!("game priority: {e}")),
+                }
+            }
+        }
         run.treat(eng, &procs, None, signals);
         run
     }
@@ -285,6 +304,8 @@ mod tests {
             own_pid: 1,
             audio: [31].into(),
             recent_foreground: HashSet::new(),
+            game_cleared: false,
+            hands_off: "not checked".into(),
         };
         let game = ProcKey {
             pid: 20,
@@ -312,9 +333,9 @@ mod tests {
                 "pid {pid}"
             );
         }
-        assert!(run
-            .skipped
-            .contains_key("sched.game_priority: not available yet"));
+        // Not cleared by the service: the game is not touched at all.
+        assert!(run.skipped.contains_key("game priority: not checked"));
+        assert_eq!(sys.prio(game).0, verity_core::actions::NORMAL_PRIORITY);
         // One process listing for the whole start, not one per process.
         assert_eq!(sys.listings(), 1);
         assert!(run
@@ -477,5 +498,45 @@ mod tests {
         assert_eq!(sys.service_running("WSearch").unwrap(), Some(false));
         run.end(&eng);
         assert_eq!(sys.service_running("WSearch").unwrap(), Some(true));
+    }
+
+    #[test]
+    fn a_cleared_game_runs_above_normal_until_the_session_ends() {
+        let sys = setup();
+        let j = MemJournal::default();
+        let eng = Engine {
+            sys: &sys,
+            journal: &j,
+        };
+        let signals = Signals {
+            agent: true,
+            own_pid: 1,
+            audio: HashSet::new(),
+            recent_foreground: HashSet::new(),
+            game_cleared: true,
+            hands_off: String::new(),
+        };
+        let game = ProcKey {
+            pid: 20,
+            created: 9,
+        };
+        let run = SessionRun::start(
+            &eng,
+            "s1".into(),
+            game,
+            &["sched.game_priority".to_string()],
+            Vec::new(),
+            &signals,
+        );
+        assert_eq!(
+            sys.prio(game).0,
+            verity_core::actions::ABOVE_NORMAL_PRIORITY
+        );
+        let outcomes = run.end(&eng);
+        assert!(
+            outcomes.iter().all(|(_, o)| *o == RevertOutcome::Reverted),
+            "{outcomes:?}"
+        );
+        assert_eq!(sys.prio(game).0, verity_core::actions::NORMAL_PRIORITY);
     }
 }

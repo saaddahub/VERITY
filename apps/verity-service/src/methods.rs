@@ -233,22 +233,16 @@ fn to_json(v: impl serde::Serialize) -> Result<Value, RpcError> {
 
 /// An executable file name such as `game.exe`: no folders, no drive.
 /// Entry names of a folder; empty when it cannot be read.
-fn list_dir(d: &Path) -> Vec<String> {
-    std::fs::read_dir(d)
-        .map(|r| {
-            r.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// `rule.apply` runs only from a stored rule, through the rule engine.
 fn refuse_rule_apply(id: &str) -> Result<(), RpcError> {
-    if id == "rule.apply" {
-        return Err(invalid("process rules are set with rules.set"));
+    match id {
+        "rule.apply" => Err(invalid("process rules are set with rules.set")),
+        // It opens the game: only Session Mode applies it, after its own check.
+        "sched.game_priority" => Err(invalid(
+            "the game's priority is set by Session Mode; turn it on for the game's profile",
+        )),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn need_admin(caller: &Caller) -> Result<(), RpcError> {
@@ -742,27 +736,7 @@ impl Service {
                     .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(exe))
             })
             .ok_or_else(|| invalid(format!("{exe} is not a game in the library")))?;
-        let user_flag = self
-            .store()?
-            .profile(Some(game.id))
-            .map_err(store_error)?
-            .is_some_and(|j| verity_session::profile::load(Some(&j)).strict_passive);
-        let modules = self.store()?.game_modules(game.id).map_err(store_error)?;
-        let running: Vec<String> = verity_core::actions::ActionSys::processes(&WinActionSys)
-            .map_err(internal)?
-            .into_iter()
-            .map(|p| p.name)
-            .collect();
-        let why = verity_actions::anticheat::strict_passive(
-            &verity_actions::anticheat::GameFacts {
-                exe_path: &game.exe_path,
-                source: &game.source,
-                user_flag,
-                modules: &modules,
-            },
-            list_dir,
-            &running,
-        );
+        let why = crate::actions::hands_off(&*self.store()?, game).map_err(internal)?;
         match why {
             Some(why) => Err(invalid(format!("Verity leaves {} alone: {why}", game.name))),
             None => Ok(()),

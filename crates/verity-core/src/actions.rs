@@ -111,6 +111,10 @@ pub trait ActionSys: Send + Sync {
     fn default_cpu_sets(&self, p: ProcKey) -> Result<Vec<u32>, ProcError>;
     /// An empty list clears the process's default CPU sets.
     fn set_default_cpu_sets(&self, p: ProcKey, sets: &[u32]) -> Result<(), ProcError>;
+    /// Base priority (8 normal, 10 above normal, ...) from the system-wide
+    /// process snapshot, which opens no process: how a game's priority is
+    /// read (docs/09-safety.md §2).
+    fn base_priority(&self, p: ProcKey) -> Result<i32, ProcError>;
     /// The priority class (`GetPriorityClass`).
     fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError>;
     /// Refuses any class but the four [`settable_priority`] ones.

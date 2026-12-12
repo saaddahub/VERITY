@@ -193,6 +193,17 @@ impl ActionSys for FakeSys {
         self.s().procs.get_mut(&p.pid).unwrap().2 = sets.to_vec();
         Ok(())
     }
+    fn base_priority(&self, p: ProcKey) -> Result<i32, ProcError> {
+        self.live(p)?;
+        Ok(match self.prio(p).0 {
+            0x40 => 4,
+            0x4000 => 6,
+            0x8000 => 10,
+            0x80 => 13,
+            0x100 => 24,
+            _ => 8,
+        })
+    }
     fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError> {
         self.live(p)?;
         Ok(self.prio(p).0)
