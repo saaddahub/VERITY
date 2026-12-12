@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { changes, type ActionInfo, type Evidence, type Finding, type Severity } from "../api.ts";
+import { changes, type ActionInfo, type Evidence, type Finding, type FixedFinding, type Severity } from "../api.ts";
 import { findingMark, evidenceText, fixable } from "../doctor.ts";
 
 const severityLabel: Record<Severity, string> = {
@@ -103,6 +103,7 @@ function Row({ f, catalog, onFixed, openChanges }: { f: Finding; catalog: Action
  *  "Show all" (docs/04-doctor.md, "Ordering and presentation"). */
 export function Findings({
   findings,
+  fixed,
   checked,
   title,
   error,
@@ -110,6 +111,8 @@ export function Findings({
   openChanges,
 }: {
   findings: Finding[] | null;
+  /** Session findings gone since (docs/04-doctor.md, "Verified fixes"). */
+  fixed?: FixedFinding[];
   checked: number;
   title: string;
   error?: string | null;
@@ -144,6 +147,19 @@ export function Findings({
         <button className="link" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${findings.length}`}
         </button>
+      )}
+      {fixed && fixed.length > 0 && (
+        <details className="vfixed">
+          <summary>Verified fixed · {fixed.length}</summary>
+          <ul>
+            {fixed.map((x) => (
+              <li key={x.rule_id + x.title}>
+                {x.title}: not found in the {x.sessions_since} sessions since.
+                {x.before.length > 0 && <> Before: {x.before.map((e) => evidenceText(e)).join(", ")}.</>}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

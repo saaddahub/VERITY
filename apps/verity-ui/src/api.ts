@@ -170,6 +170,27 @@ export interface Cause {
   p: number;
   excess_share: number;
   remedy: { type: string; id: string };
+  /** The same pair over this game's recent sessions. */
+  pooled?: Pooled;
+  /** The same pair over this PC's recent sessions, all games. */
+  pooled_machine?: Pooled;
+}
+export interface Pooled {
+  sessions: number;
+  k: number;
+  n: number;
+  lift: number;
+  p: number;
+  label: "likely" | "possible" | "";
+}
+/** A cause that stopped coinciding with stutter (Frame Story step 7). */
+export interface FixedCause {
+  kind: string;
+  subject: string;
+  sessions_after: number;
+  before_rate: number;
+  after_rate: number;
+  remedy: { type: string; id: string };
 }
 export interface StoryEvent {
   qpc: number;
@@ -193,6 +214,7 @@ export interface Story {
     class: string;
   }[];
   pairs_tested: number;
+  fixed: FixedCause[];
 }
 export interface StoryData {
   session_id: number;
@@ -362,6 +384,15 @@ export interface DoctorReport {
   session_id: number | null;
   rules_checked: string[];
   findings: Finding[];
+  /** Session findings gone for 3 or more sessions. */
+  verified_fixed: FixedFinding[];
+}
+export interface FixedFinding {
+  rule_id: string;
+  title: string;
+  before: Evidence[];
+  last_seen_session: number;
+  sessions_since: number;
 }
 
 export type ServiceState =

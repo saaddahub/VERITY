@@ -117,11 +117,36 @@ export function StoryPanel({ data, error }: { data: StoryData | null; error: str
                 </span>
                 <span>{c.lift.toFixed(1)}× chance</span>
                 <span>{pct(c.excess_share)} of stutter time</span>
+                {c.pooled && (
+                  <span>
+                    {pct(c.pooled.k / c.pooled.n)} of stutters across {c.pooled.sessions} sessions
+                  </span>
+                )}
+                {c.pooled_machine && c.pooled_machine.sessions > (c.pooled?.sessions ?? 1) && (
+                  <span>
+                    {pct(c.pooled_machine.k / c.pooled_machine.n)} across {c.pooled_machine.sessions} sessions of all games
+                  </span>
+                )}
               </span>
               <span className="cfix">{remedy(c)}</span>
             </li>
           ))}
         </ol>
+      )}
+      {s && s.fixed.length > 0 && (
+        <details className="vfixed">
+          <summary>Verified fixed · {s.fixed.length}</summary>
+          <ul>
+            {s.fixed.map((f) => (
+              <li key={f.kind + f.subject}>
+                <span className="reading">{f.subject}</span> has not coincided with stutter in the {f.sessions_after}{" "}
+                sessions since. Stutters per minute:{" "}
+                <span className="reading">{f.before_rate.toFixed(1)}</span> while it did,{" "}
+                <span className="reading">{f.after_rate.toFixed(1)}</span> since.
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {inGame.length > 0 && (
         <ul className="ingame">

@@ -99,6 +99,7 @@ function SessionDoctor({ session, info, go }: { session: SessionRow; info: Syste
     <Findings
       title="What held this session back"
       findings={report ? report.findings.filter((f) => f.kind === "session") : null}
+      fixed={report?.verified_fixed}
       checked={report?.rules_checked.length ?? 0}
       onFixed={run}
       openChanges={() => go({ name: "changes" })}

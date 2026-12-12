@@ -271,6 +271,7 @@ function storyFor(id: number): StoryData {
               p: 1e-12,
               excess_share: 1,
               remedy: { type: "throttle", id: "background.process" },
+              pooled: { sessions: 6, k: 41, n: 100, lift: 4.1, p: 1e-9, label: "likely" },
             },
             {
               kind: "cpu_burst",
@@ -298,6 +299,18 @@ function storyFor(id: number): StoryData {
         class: planted ? "cause" : "unknown",
       })),
       pairs_tested: planted ? 6 : 0,
+      fixed: planted
+        ? [
+            {
+              kind: "dpc",
+              subject: "rtwlane.sys",
+              sessions_after: 4,
+              before_rate: 3.2,
+              after_rate: 0.4,
+              remedy: { type: "guide", id: "driver.network" },
+            },
+          ]
+        : [],
     },
   };
 }
@@ -1320,5 +1333,17 @@ function doctorFor(sessionId: number | null) {
         ? ["D002", "D003", "D010", "D012", "D024", "D025", "D026", "D040"]
         : Array.from({ length: 15 }, (_, i) => `D${i}`),
     findings: [...session, ...statics],
+    verified_fixed:
+      sessionId === null
+        ? []
+        : [
+            {
+              rule_id: "D013",
+              title: "framegen was slowed by CPU throttling",
+              before: [{ name: "time throttled", value: 9, unit: "%" }],
+              last_seen_session: 1,
+              sessions_since: 4,
+            },
+          ],
   };
 }
