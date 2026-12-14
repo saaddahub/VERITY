@@ -75,6 +75,9 @@ pub enum Msg {
     /// Processes with an active audio session, from the agent.
     Audio(Vec<u32>),
     LibraryChanged,
+    /// The Lab sets an experiment's arm: Some applies one session action to
+    /// the game (after putting back anything applied before), None puts it back.
+    Lab(Option<(ProcId, String)>, oneshot::Sender<()>),
     /// Process rules were added, changed, enabled or deleted.
     RulesChanged(Option<oneshot::Sender<()>>),
     Answer {
@@ -219,11 +222,12 @@ pub fn start(
     if let Some(text) = startup_notice {
         lock(&view).notice("info", text, None, None);
     }
+    // Off until the user agrees on the first-run consent screen (docs/10-ui.md).
     let enabled = lock(&store)
         .setting(SETTING_ENABLED)
         .ok()
         .flatten()
-        .is_none_or(|v| v != "0");
+        .is_some_and(|v| v == "1");
     let actions = Box::new(crate::actions::JournalActions::new(store.clone()));
     let store_for_rules = store.clone();
     let runner = Runner {
@@ -405,6 +409,28 @@ impl Runner {
 
     async fn on_msg(&mut self, msg: Msg) {
         match msg {
+            Msg::Lab(change, done) => {
+                // Session Mode is off during an experiment, so these are the
+                // Lab's changes only; consecutive B runs start from clean.
+                if let Some(text) = self.actions.revert_all() {
+                    self.notice("info", text, None, None);
+                }
+                if let Some((proc, id)) = change {
+                    let mut p =
+                        profile::load(lock(&self.store).profile(None).ok().flatten().as_deref());
+                    p.actions = [(
+                        id,
+                        profile::ActionSetting {
+                            enabled: true,
+                            params: Value::Null,
+                            proven_by: None,
+                        },
+                    )]
+                    .into();
+                    self.actions.apply(proc, &p);
+                }
+                let _ = done.send(());
+            }
             Msg::Proc(ProcEvent::Start {
                 pid,
                 create_time,
@@ -1058,6 +1084,14 @@ fn store_session(
         .map_err(|e| e.to_string())?;
     drop(s);
     let story = crate::story::for_session(&lock(store), id).ok();
+    // Keeps this session's Doctor findings for "verified fixed" later.
+    let doctor = crate::doctor::DoctorParams {
+        session_id: Some(id),
+        agent: Default::default(),
+    };
+    if let Err(e) = crate::doctor::run(&lock(store), doctor) {
+        tracing::warn!("doctor at session end: {e}");
+    }
     let mut line = format!(
         "{}: {:.0} FPS average, {:.0} FPS 1% low",
         game.name, summary.stats.avg_fps, summary.stats.low_1pct_fps

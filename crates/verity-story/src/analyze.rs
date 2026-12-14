@@ -10,11 +10,12 @@ pub use verity_core::telemetry::SysEvent as StoryEvent;
 
 /// Event kinds Frame Story tests as candidate causes (step 2). Other stored
 /// events (session bookkeeping, capture gaps) are not candidates.
-pub const CANDIDATE_KINDS: [&str; 13] = [
+pub const CANDIDATE_KINDS: [&str; 14] = [
     "dpc",
     "isr",
     "hard_fault",
     "disk_io",
+    "disk_burst",
     "cpu_burst",
     "proc_start",
     "throttle",
@@ -77,6 +78,12 @@ pub struct Cause {
     pub p: f64,
     pub excess_share: f64,
     pub remedy: Remedy,
+    /// The same pair over this game's recent sessions (step 6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pooled: Option<crate::pool::Pooled>,
+    /// The same pair over this PC's recent sessions, all games.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pooled_machine: Option<crate::pool::Pooled>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -96,6 +103,12 @@ pub struct Story {
     pub caveats: Vec<String>,
     /// Every group with its class, for the timeline.
     pub groups: Vec<HitchGroupInfo>,
+    /// Causes that stopped coinciding with stutter (step 7).
+    #[serde(default)]
+    pub fixed: Vec<crate::pool::Fixed>,
+    /// Every pair tested, kept for pooling; not sent to clients.
+    #[serde(skip)]
+    pub pairs: Vec<crate::pool::PairStat>,
     /// Pairs tested before correction, so the UI can say how many were checked.
     pub pairs_tested: u64,
 }
@@ -108,7 +121,7 @@ pub fn influence_ticks(kind: &str, duration_ticks: u64, freq: u64) -> u64 {
     match kind {
         "dpc" | "isr" => duration_ticks + s(20.0 * MS),
         "hard_fault" => s(100.0 * MS),
-        "disk_io" => duration_ticks + s(50.0 * MS),
+        "disk_io" | "disk_burst" => duration_ticks + s(50.0 * MS),
         "proc_start" => s(1.0),
         "throttle" => duration_ticks.min(s(10.0)),
         "power_source" => s(3.0),
@@ -233,7 +246,9 @@ pub fn remedy(kind: &str, subject: &str) -> Remedy {
         id: id.into(),
     };
     match kind {
-        "cpu_burst" | "disk_io" | "proc_start" => r("throttle", "background.process"),
+        "cpu_burst" | "disk_io" | "disk_burst" | "proc_start" => {
+            r("throttle", "background.process")
+        }
         "gpu_other" => r("guide", "background.gpu"),
         "dpc" | "isr" => r("guide", &format!("driver.{}", driver_class(subject))),
         "scan" => r("guide", "schedule.defender"),
@@ -365,6 +380,7 @@ pub fn analyze(inp: &Input) -> Story {
         kind: &'a str,
         subject: &'a str,
         covered: Vec<usize>,
+        expected: f64,
         lift: f64,
         p: f64,
     }
@@ -417,6 +433,7 @@ pub fn analyze(inp: &Input) -> Story {
             kind,
             subject,
             covered,
+            expected,
             lift,
             p,
         });
@@ -424,14 +441,20 @@ pub fn analyze(inp: &Input) -> Story {
     let adjusted = holm(&tested.iter().map(|x| x.p).collect::<Vec<_>>());
 
     let mut causes = Vec::new();
+    let mut pair_stats = Vec::with_capacity(tested.len());
     let mut explained = vec![false; groups.len()];
     for (x, p) in tested.iter().zip(&adjusted) {
         let k = x.covered.len() as u64;
-        let label = if k >= 3 && x.lift >= 3.0 && *p < 0.01 {
-            "likely"
-        } else if k >= 2 && x.lift >= 2.0 && *p < 0.05 {
-            "possible"
-        } else {
+        let label = crate::pool::label(k, x.lift, *p);
+        pair_stats.push(crate::pool::PairStat {
+            kind: x.kind.into(),
+            subject: x.subject.into(),
+            k,
+            n,
+            expected: x.expected,
+            label: label.unwrap_or_default().into(),
+        });
+        let Some(label) = label else {
             continue;
         };
         let covered_excess: f64 = x.covered.iter().map(|&i| groups[i].0.excess_ms).sum();
@@ -452,6 +475,8 @@ pub fn analyze(inp: &Input) -> Story {
                 0.0
             },
             remedy: remedy(x.kind, x.subject),
+            pooled: None,
+            pooled_machine: None,
         });
     }
     causes.sort_by(|a, b| {
@@ -505,6 +530,8 @@ pub fn analyze(inp: &Input) -> Story {
         capture_mode: inp.capture_mode.into(),
         caveats,
         groups: groups.into_iter().map(|(g, _)| g).collect(),
+        fixed: Vec::new(),
+        pairs: pair_stats,
         pairs_tested: tested.len() as u64,
     }
 }

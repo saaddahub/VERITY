@@ -45,6 +45,8 @@ A run is invalid, and is repeated, if any of these occur during the measured win
 | **Observational** | No dedicated runs. Verity alternates the change across normal play sessions over days and compares. | Weak; labeled "observational", never used to auto-keep a change |
 | **Long-form** (M8) | For changes that need a reboot: alternate A and B across reboots, several runs per boot. | Medium |
 
+As built (M8, owner approved restarts 2026-12-12): 6 or more blocks, 3 runs per boot, each arm of a block one boot; the block's value per arm is the mean of its 3 runs, and the rigorous analysis applies. Verity applies or undoes the change after the boot's last run (journaled, persistent scope, so start-up recovery leaves it), then asks the user to restart; it never restarts the PC itself. A run counts only on a later boot than the change (boot time from `GetTickCount64`), and for `gpu.hags_toggle` only when the driver reports the wanted state. Changes the user makes ("manual") work the same way, with the user switching before each restart. Ending or stopping the experiment undoes the change (effective after the next restart); "Keep" applies it again under its own journal entry.
+
 Between runs Verity applies or reverts the action through the normal Action framework, waits for a settle time (default 10 s), then prompts.
 
 ## Modes
@@ -129,3 +131,12 @@ verity lab abort <experiment>
 - Statistics: permutation p-values and t-intervals checked against hand-computed cases for n = 3..8; determinism under a fixed seed.
 - Simulation test: generate synthetic runs with a known noise level. With a true effect of 0, "improves" or "hurts" must appear in at most 5% of 2,000 simulated rigorous experiments. With a true effect of 3T, "improves" must appear in at least 80%.
 - End-to-end with `tools/framegen`: an A/A experiment does not return improves or hurts; an experiment where arm B runs framegen with a 10% lower frame cost returns "improves".
+
+## As built (2026-12-11)
+
+Where the build differs from this page, `docs/notes/decisions.md` (2026-12-11,
+M7) has the detail: the testable actions are the session actions; the
+benchmark protocol does not detect a benchmark's start, the user presses Start;
+Session Mode stands aside while an experiment runs; the Windows Update,
+throttled-share and capped-share validity checks, the observational protocol,
+the experiment queue (Holm is implemented, unused) and the CLI are not built.

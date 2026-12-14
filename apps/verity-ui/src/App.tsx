@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  firstRun,
   type Game,
   type Notice,
   type ServiceState,
@@ -19,6 +20,8 @@ import { Security } from "./screens/Security.tsx";
 import { Processes } from "./screens/Processes.tsx";
 import { Network } from "./screens/Network.tsx";
 import { Settings } from "./screens/Settings.tsx";
+import { Lab } from "./screens/Lab.tsx";
+import { Welcome } from "./screens/Welcome.tsx";
 
 export type Page =
   | { name: "checkup" }
@@ -30,7 +33,9 @@ export type Page =
   | { name: "security" }
   | { name: "processes" }
   | { name: "network" }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "lab"; id?: number }
+  | { name: "welcome"; only?: "consent" };
 
 export interface Data {
   service: ServiceState | null;
@@ -76,6 +81,10 @@ export function App() {
       else if (name === "processes") setPageState({ name });
       else if (name === "network") setPageState({ name });
       else if (name === "settings") setPageState({ name });
+      else if (name === "lab")
+        setPageState({ name, id: id ? Number(id) : undefined });
+      else if (name === "welcome")
+        setPageState({ name, only: id === "consent" ? id : undefined });
       else setPageState({ name: "checkup" });
     };
     read();
@@ -165,6 +174,17 @@ export function App() {
       document.removeEventListener("visibilitychange", onShow);
     };
   }, [service?.state, pollSession]);
+  // First run (docs/10-ui.md): until it is finished, the app opens on it.
+  useEffect(() => {
+    if (service?.state !== "running") return;
+    firstRun.get().then(
+      (r) => {
+        if (!r.done && !location.hash.startsWith("#welcome"))
+          location.hash = "welcome";
+      },
+      () => {},
+    );
+  }, [service?.state]);
   const answerAsk = (n: Notice, answer: "game" | "not_game" | "never") => {
     setAsks((a) => a.filter((x) => x.id !== n.id));
     setToasts((t) => t.filter((x) => x.id !== n.id));
@@ -197,6 +217,7 @@ export function App() {
     { page: "processes", label: "Processes", icon: "processes" },
     { page: "network", label: "Network", icon: "network" },
     { page: "changes", label: "Changes", icon: "changes" },
+    { page: "lab", label: "Lab", icon: "lab" },
     { page: "settings", label: "Settings", icon: "settings" },
   ];
   const live =
@@ -245,6 +266,8 @@ export function App() {
           {page.name === "processes" && <Processes data={data} />}
           {page.name === "network" && <Network data={data} />}
           {page.name === "settings" && <Settings data={data} />}
+          {page.name === "lab" && <Lab data={data} id={page.id} />}
+          {page.name === "welcome" && <Welcome data={data} only={page.only} />}
         </div>
       </main>
       <Toasts

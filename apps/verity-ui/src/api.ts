@@ -1,4 +1,18 @@
 import type { Latency } from "./network.ts";
+// Generated from the Rust types by `cargo test` (ts-rs): do not copy them here.
+import type { ActionInfo } from "./generated/ActionInfo.ts";
+import type { Profile } from "./generated/Profile.ts";
+import type { Mode } from "./generated/Mode.ts";
+import type { Metric } from "./generated/Metric.ts";
+import type { Verdict } from "./generated/Verdict.ts";
+import type { RunMetrics } from "./generated/RunMetrics.ts";
+import type { MetricResult } from "./generated/MetricResult.ts";
+import type { Outcome } from "./generated/Outcome.ts";
+export type { ActionInfo, Profile, Verdict, RunMetrics, MetricResult };
+export type LabMode = Mode;
+export type LabMetric = Metric;
+/** A finished experiment's stored result: the outcome plus when and by which version. */
+export type LabOutcome = Outcome & { finished_utc?: string; version?: string };
 // The app's only door to the service. Inside Tauri it calls the Rust commands;
 // in a plain browser (design preview only) it serves recorded sample data.
 
@@ -156,6 +170,27 @@ export interface Cause {
   p: number;
   excess_share: number;
   remedy: { type: string; id: string };
+  /** The same pair over this game's recent sessions. */
+  pooled?: Pooled;
+  /** The same pair over this PC's recent sessions, all games. */
+  pooled_machine?: Pooled;
+}
+export interface Pooled {
+  sessions: number;
+  k: number;
+  n: number;
+  lift: number;
+  p: number;
+  label: "likely" | "possible" | "";
+}
+/** A cause that stopped coinciding with stutter (Frame Story step 7). */
+export interface FixedCause {
+  kind: string;
+  subject: string;
+  sessions_after: number;
+  before_rate: number;
+  after_rate: number;
+  remedy: { type: string; id: string };
 }
 export interface StoryEvent {
   qpc: number;
@@ -179,6 +214,7 @@ export interface Story {
     class: string;
   }[];
   pairs_tested: number;
+  fixed: FixedCause[];
 }
 export interface StoryData {
   session_id: number;
@@ -294,19 +330,6 @@ export interface Health {
 }
 
 /* ---------- Changes (docs/05-actions.md) ---------- */
-export interface ActionInfo {
-  id: string;
-  title: string;
-  scope: "session" | "persistent";
-  executor: "service" | "agent";
-  risk: "low" | "medium";
-  needs_reboot: boolean;
-  default_enabled: boolean;
-  what: string;
-  why: string;
-  downside: string;
-  undo: string;
-}
 export interface JournalRow {
   id: number;
   txn_id: string;
@@ -361,6 +384,15 @@ export interface DoctorReport {
   session_id: number | null;
   rules_checked: string[];
   findings: Finding[];
+  /** Session findings gone for 3 or more sessions. */
+  verified_fixed: FixedFinding[];
+}
+export interface FixedFinding {
+  rule_id: string;
+  title: string;
+  before: Evidence[];
+  last_seen_session: number;
+  sessions_since: number;
 }
 
 export type ServiceState =
@@ -461,16 +493,6 @@ function coverArt(appid: string, kind: ArtKind): Promise<string | null> {
 
 /** Changes: per-user actions run in the app as the user; the journal lives in the service. */
 /** Which session actions run during a game session (docs/06-session-mode.md). */
-export interface Profile {
-  version: number;
-  capture_mode: string;
-  actions: Record<
-    string,
-    { enabled: boolean; params?: unknown; proven_by?: number }
-  >;
-  extra_exclusions: string[];
-  notes: string;
-}
 
 export const changes = {
   /** The default profile, used by every game without its own. */
@@ -495,6 +517,115 @@ export const changes = {
   ) => invoke<ApplyResult>("changes_apply", { id, params, proceedWithout }),
   revert: (id: number) => invoke<unknown>("changes_revert", { id }),
   undoAll: () => invoke<unknown>("changes_undo_all"),
+};
+
+/** The Lab (docs/08-lab.md). Shapes follow verity-lab's serde output. */
+export interface LabRun {
+  block: number;
+  arm: "A" | "B";
+  valid: boolean;
+  invalid_reason: string | null;
+  metrics: RunMetrics | null;
+  session_id: number | null;
+}
+export type LabStep =
+  | { kind: "practice"; text: string }
+  | {
+      kind: "run";
+      index: number;
+      total: number;
+      block: number;
+      arm: "A" | "B";
+      change_on: boolean;
+      repeat_reason: string | null;
+      text: string;
+    }
+  /** Long-form: Start sets the PC up for the next arm, or a restart comes first. */
+  | { kind: "switch" | "restart"; text: string }
+  | { kind: "done" | "aborted" | "analyzing" };
+export interface Experiment {
+  id: number;
+  game_id: number;
+  name: string;
+  action_id: string;
+  status: "created" | "running" | "done" | "aborted";
+  created_utc: string;
+  protocol: {
+    plan: {
+      mode: LabMode;
+      blocks: number;
+      seed: number;
+      threshold: number;
+      primary: LabMetric;
+    };
+    kind: "guided" | "benchmark";
+    scene: string;
+    warmup_s: number;
+    measure_s: number;
+    settle_s: number;
+  };
+  runs: LabRun[];
+  planned_runs: number;
+  step: LabStep;
+  running: {
+    phase: "practice" | "settling" | "warmup" | "measuring";
+    elapsed_s: number;
+    total_s: number;
+  } | null;
+  last:
+    | { error: string }
+    | { practice: true }
+    | {
+        valid: boolean;
+        reason: string | null;
+        metrics: RunMetrics;
+        session_id: number | null;
+      }
+    | null;
+  result: LabOutcome | null;
+}
+export interface ExperimentRow {
+  id: number;
+  game_id: number;
+  game: string | null;
+  name: string;
+  action_id: string;
+  mode: LabMode | null;
+  scene: string | null;
+  status: Experiment["status"];
+  verdict: Verdict | null;
+  created_utc: string;
+}
+export interface NewExperiment {
+  game_id: number;
+  action_id?: string;
+  manual?: string;
+  mode: LabMode;
+  protocol: "guided" | "benchmark";
+  scene: string;
+}
+const labCall = <T>(method: string, params: Record<string, unknown> = {}) =>
+  invoke<T>("lab_call", { method, params });
+/** First run (docs/10-ui.md): done, and the Session Mode consent answer. */
+export const firstRun = {
+  get: () => labCall<{ done: boolean; consent: string | null }>("firstrun.get"),
+  consent: (accept: boolean) =>
+    labCall<SessionStatus>("firstrun.consent", { accept }),
+  finish: () => labCall<{ done: boolean }>("firstrun.finish"),
+};
+export const lab = {
+  list: () => labCall<ExperimentRow[]>("lab.list"),
+  get: (id: number) => labCall<Experiment>("lab.get", { id }),
+  create: (e: NewExperiment) => labCall<Experiment>("lab.new", { ...e }),
+  start: (id: number) =>
+    labCall<{ started: boolean; practice: boolean }>("lab.start", { id }),
+  abort: (id: number) => labCall<Experiment>("lab.abort", { id }),
+  keep: (id: number) => labCall<{ kept: string }>("lab.keep", { id }),
+  plan: (game_id: number, scene: string) =>
+    labCall<{ calibration_id: number | null; blocks: number | null }>(
+      "lab.plan",
+      { game_id, scene },
+    ),
 };
 
 /** The Settings screen's app-side parts; the rest goes through the service. */

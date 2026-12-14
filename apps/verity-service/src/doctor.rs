@@ -11,7 +11,7 @@ use verity_core::actions::ActionSys;
 use verity_core::metrics::{after_warmup, Thresholds};
 use verity_core::SystemInfoApi;
 use verity_doctor::{
-    AgentFacts, Config, DoctorContext, PowerMode, Report, SessionFacts, VolumeFacts,
+    AgentFacts, Config, DoctorContext, PowerMode, RemedyKind, Report, SessionFacts, VolumeFacts,
 };
 use verity_store::{GameRow, Store, StoreError};
 use verity_sys::actions::WinActionSys;
@@ -127,19 +127,94 @@ pub fn run(store: &Store, mut p: DoctorParams) -> Result<Report, StoreError> {
         Some(id) => Some(session(store, id, &games)?),
         None => None,
     };
-    Ok(verity_doctor::report(&DoctorContext {
+    let mut report = verity_doctor::report(&DoctorContext {
         system,
         agent: p.agent,
         power_mode: power_mode(&WinActionSys),
         volumes: volumes(&games),
         session,
         config: Config::default(),
-    }))
+    });
+    if let Some(id) = p.session_id {
+        history(store, id, &mut report)?;
+    }
+    Ok(report)
+}
+
+/// Keeps this session's findings, then compares them with the game's recent
+/// sessions (docs/04-doctor.md, "Verified fixes").
+fn history(store: &Store, id: i64, report: &mut Report) -> Result<(), StoreError> {
+    let own = serde_json::to_string(&verity_doctor::history::session_findings(report))
+        .map_err(|e| StoreError::Codec(e.to_string()))?;
+    store.put_session_cache(id, "doctor", &own)?;
+    let Some(game) = store.bounds(id)?.game_id else {
+        return Ok(());
+    };
+    // shortcut: sessions whose Doctor was never opened are not in the history.
+    let past: Vec<(i64, Vec<verity_doctor::Finding>)> = store
+        .session_cache_before(
+            id,
+            "doctor",
+            Some(game),
+            verity_doctor::history::HISTORY_SESSIONS,
+        )?
+        .into_iter()
+        .filter_map(|(sid, j)| Some((sid, serde_json::from_str(&j).ok()?)))
+        .collect();
+    verity_doctor::history::apply(report, &past);
+    Ok(())
+}
+
+/// The Lab already found no help (or harm) from these actions on this game:
+/// Doctor stops suggesting them and says why (docs/08-lab.md, "Keeping a change").
+pub fn drop_tested(report: &mut Report, settled: &[String]) {
+    for f in &mut report.findings {
+        if f.remedy.kind != RemedyKind::LabSuggestion {
+            continue;
+        }
+        let before = f.remedy.actions.len();
+        f.remedy.actions.retain(|a| !settled.contains(&a.id));
+        if f.remedy.actions.len() < before {
+            f.remedy.steps.push(
+                "Already tested in the Lab on this game: it did not help, so Verity no longer suggests it."
+                    .into(),
+            );
+            if f.remedy.actions.is_empty() {
+                f.remedy.kind = RemedyKind::Guide;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lab_settled_actions_leave_doctor_suggestions() {
+        let finding = |actions: &[&str]| {
+            serde_json::json!({
+                "rule_id": "D020", "kind": "session", "severity": "medium",
+                "confidence": "medium", "title": "t", "evidence": [], "explanation": "e",
+                "remedy": {
+                    "kind": "lab_suggestion",
+                    "actions": actions.iter().map(|a| serde_json::json!({"id": a, "params": null})).collect::<Vec<_>>(),
+                    "steps": []
+                }
+            })
+        };
+        let mut r: Report = serde_json::from_value(serde_json::json!({
+            "schema": 1, "session_id": 1, "rules_checked": [],
+            "findings": [finding(&["sched.background_ecoqos", "sched.background_cpusets"]),
+                         finding(&["sched.background_ecoqos"])]
+        }))
+        .unwrap();
+        drop_tested(&mut r, &["sched.background_ecoqos".to_string()]);
+        assert_eq!(r.findings[0].remedy.actions.len(), 1);
+        assert_eq!(r.findings[0].remedy.kind, RemedyKind::LabSuggestion);
+        assert_eq!(r.findings[1].remedy.kind, RemedyKind::Guide);
+        assert!(r.findings[1].remedy.steps[0].contains("Lab"));
+    }
 
     #[test]
     fn drive_matching_and_bounds() {

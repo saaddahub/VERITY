@@ -2,9 +2,9 @@
 //! games Verity must never touch, not even with a priority setting.
 //!
 //! Every check errs toward strict passive: a false alarm only means a game is
-//! not optimized. Image-load events are not read yet; the folder check stands
-//! in for them, since Easy Anti-Cheat and BattlEye ship their modules beside
-//! the game (see `docs/notes/decisions.md`, 2026-12-08).
+//! not optimized. Modules the game loaded in recorded sessions (kernel
+//! image-load events) are checked, and so is the game's folder, since Easy
+//! Anti-Cheat and BattlEye ship their modules beside the game.
 
 use std::path::Path;
 
@@ -63,6 +63,8 @@ pub struct GameFacts<'a> {
     pub source: &'a str,
     /// The user ticked "strict passive" for this game.
     pub user_flag: bool,
+    /// Module file names the game loaded in its recorded sessions.
+    pub modules: &'a [String],
 }
 
 /// Why a game is in strict passive mode, or None when Verity may apply the
@@ -86,6 +88,12 @@ pub fn strict_passive(
         .unwrap_or_default();
     if KERNEL_TITLES.contains(&exe.as_str()) {
         return Some(format!("{exe} is known to use kernel anti-cheat"));
+    }
+    if let Some(m) = g.modules.iter().find(|m| {
+        let lower = m.to_ascii_lowercase();
+        FOLDER_MARKERS.iter().any(|k| lower.contains(k))
+    }) {
+        return Some(format!("the game loaded the anti-cheat module {m}"));
     }
     // Per-game anti-cheat (EAC, BattlEye) is found by its files below; a
     // running EAC process alone cannot be tied to one game.
@@ -137,6 +145,7 @@ mod tests {
             exe_path,
             source,
             user_flag: false,
+            modules: &[],
         }
     }
 
@@ -189,5 +198,22 @@ mod tests {
             strict_passive(&game(r"D:\calm.exe", "manual"), &root, &[]),
             None
         );
+    }
+
+    #[test]
+    fn a_loaded_anti_cheat_module_means_strict_passive() {
+        let modules = ["d3d11.dll".to_string(), "EasyAntiCheat_EOS.dll".to_string()];
+        let g = GameFacts {
+            modules: &modules,
+            ..game(r"C:\Games\Quiet\quiet.exe", "steam")
+        };
+        let why = strict_passive(&g, fs(&[]), &[]).unwrap();
+        assert!(why.contains("EasyAntiCheat_EOS.dll"), "{why}");
+        let clean = ["d3d11.dll".to_string()];
+        let g = GameFacts {
+            modules: &clean,
+            ..game(r"C:\Games\Quiet\quiet.exe", "steam")
+        };
+        assert!(strict_passive(&g, fs(&[]), &[]).is_none());
     }
 }

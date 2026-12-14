@@ -132,3 +132,25 @@ Every confirmation shows: what changes, why, the downside, and how to undo.
 - [ ] Strict passive mode verified with a handle-audit: no handle to the game process is opened
 - [ ] Blacklist grep: none of the excluded registry values or commands appear in the codebase
 - [ ] Binaries are code-signed
+
+Status (2026-12-12). Automated, run by `cargo test --workspace`:
+- [x] Revert-after-drift: every catalog action with a prior state has a
+  drift test ending in `superseded` (`catalog.rs` `round_trip`, `rules.rs`,
+  `net.rs`); `memory.standby_purge` keeps no prior state to drift from.
+- [x] IPC fuzzing: 20,000 seeded random and mutated frames through the
+  framing reader and the connection state machine
+  (`verity-ipc` `fuzzed_frames_never_panic`).
+- [x] Blacklist grep and no network code: `verity-actions/tests/release_checks.rs`
+  scans every shipped source file.
+- [x] Standard-user client: `actions.apply`, process rules and long-form Lab
+  tests refuse a client without an elevated token (`FORBIDDEN`).
+
+Elevated, scripted (`tools\m8-admin.ps1`, `tools\m9-admin.ps1`), not yet run:
+kill the service mid-session; uninstall leaves no service, trace session,
+session power plan or start-with-Windows entry; Verity processes open no
+network connection during the run (sampled with `Get-NetTCPConnection` and
+`Get-NetUDPEndpoint`); the strict passive handle audit.
+
+Manual, not yet done: the power-loss test; the firewall-log check;
+code signing, which needs the owner's certificate (`tools\release.ps1`
+signs everything when `VERITY_SIGN_THUMBPRINT` is set).

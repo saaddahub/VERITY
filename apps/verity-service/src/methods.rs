@@ -37,7 +37,11 @@ const MAX_AGENT_PARAMS: usize = 8 * 1024;
 const MAX_AGENT_SNAPSHOT: usize = 64 * 1024;
 /// Most journal rows `journal.list` returns (the newest).
 const MAX_JOURNAL_ROWS: usize = 500;
-const SETTING_RESTORE_POINT: &str = "actions.restore_point_done";
+pub const SETTING_RESTORE_POINT: &str = "actions.restore_point_done";
+/// First run (docs/10-ui.md): finished, and the Session Mode consent answer
+/// ("accepted <utc>" or "declined <utc>").
+const SETTING_FIRST_RUN: &str = "first_run.done";
+const SETTING_CONSENT: &str = "session_mode.consent";
 
 /// Longest capture a client may ask for.
 const MAX_DURATION_S: f64 = 6.0 * 3600.0;
@@ -60,10 +64,24 @@ pub struct Service {
     cpu: Mutex<crate::rules::CpuSampler>,
     /// Per-app network use while a client watches (docs/13-network.md).
     net: crate::net::NetMeter,
+    /// Experiments (docs/08-lab.md).
+    lab: crate::lab::Lab,
 }
 
 /// Most process rules one PC keeps.
 const MAX_RULES: usize = 200;
+
+#[derive(Deserialize)]
+struct ConsentParams {
+    accept: bool,
+}
+
+#[derive(Deserialize)]
+struct LabPlanParams {
+    game_id: i64,
+    #[serde(default)]
+    scene: String,
+}
 
 #[derive(Deserialize)]
 struct RuleSetParams {
@@ -215,20 +233,30 @@ fn to_json(v: impl serde::Serialize) -> Result<Value, RpcError> {
 
 /// An executable file name such as `game.exe`: no folders, no drive.
 /// Entry names of a folder; empty when it cannot be read.
-fn list_dir(d: &Path) -> Vec<String> {
-    std::fs::read_dir(d)
-        .map(|r| {
-            r.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// `rule.apply` runs only from a stored rule, through the rule engine.
 fn refuse_rule_apply(id: &str) -> Result<(), RpcError> {
-    if id == "rule.apply" {
-        return Err(invalid("process rules are set with rules.set"));
+    match id {
+        "rule.apply" => Err(invalid("process rules are set with rules.set")),
+        // It opens the game: only Session Mode applies it, after its own check.
+        "sched.game_priority" => Err(invalid(
+            "the game's priority is set by Session Mode; turn it on for the game's profile",
+        )),
+        // Needs a restart per change: only a long-form Lab experiment sets it.
+        "gpu.hags_toggle" => Err(invalid(
+            "GPU scheduling is tested with a long-form Lab experiment, which asks before each restart",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// A long-form Lab test changes a setting for the whole PC, so it needs an
+/// elevated client like any machine-wide change (docs/09-safety.md, 5).
+fn lab_admin(caller: &Caller, changes_the_pc: bool) -> Result<(), RpcError> {
+    if changes_the_pc && !caller.elevated {
+        return Err(RpcError::new(
+            FORBIDDEN,
+            "this test changes a setting for the whole PC, so it needs Verity run as administrator",
+        ));
     }
     Ok(())
 }
@@ -285,6 +313,14 @@ impl Service {
             presentmon.clone(),
             startup_notice,
         );
+        let scan: Arc<Mutex<crate::security::ScanState>> = Arc::default();
+        let lab = crate::lab::Lab::new(
+            store.clone(),
+            capturing.clone(),
+            presentmon.clone(),
+            session.clone(),
+            scan.clone(),
+        );
         (
             Self {
                 store,
@@ -292,7 +328,8 @@ impl Service {
                 presentmon,
                 session,
                 maintenance: tokio::sync::Mutex::new(()),
-                scan: Arc::default(),
+                scan,
+                lab,
                 cpu: Mutex::default(),
                 net: crate::net::NetMeter::default(),
             },
@@ -715,25 +752,7 @@ impl Service {
                     .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(exe))
             })
             .ok_or_else(|| invalid(format!("{exe} is not a game in the library")))?;
-        let user_flag = self
-            .store()?
-            .profile(Some(game.id))
-            .map_err(store_error)?
-            .is_some_and(|j| verity_session::profile::load(Some(&j)).strict_passive);
-        let running: Vec<String> = verity_core::actions::ActionSys::processes(&WinActionSys)
-            .map_err(internal)?
-            .into_iter()
-            .map(|p| p.name)
-            .collect();
-        let why = verity_actions::anticheat::strict_passive(
-            &verity_actions::anticheat::GameFacts {
-                exe_path: &game.exe_path,
-                source: &game.source,
-                user_flag,
-            },
-            list_dir,
-            &running,
-        );
+        let why = crate::actions::hands_off(&*self.store()?, game).map_err(internal)?;
         match why {
             Some(why) => Err(invalid(format!("Verity leaves {} alone: {why}", game.name))),
             None => Ok(()),
@@ -1171,6 +1190,7 @@ impl Handler for Service {
             "agent.foreground" => {
                 let p: ForegroundParams = params(p)?;
                 let _ = self.session.tx.send(Msg::Foreground(p.pid));
+                self.lab.foreground(p.pid);
                 if let Some(audio) = p.audio {
                     let _ = self
                         .session
@@ -1179,7 +1199,61 @@ impl Handler for Service {
                 }
                 // Audio matters only while a session runs (background actions
                 // skip apps playing sound), so the app lists it only then.
-                Ok(json!({ "ok": true, "want_audio": session_running(&self.session) }))
+                let want_audio = session_running(&self.session) || self.lab.busy();
+                Ok(json!({ "ok": true, "want_audio": want_audio }))
+            }
+
+            "firstrun.get" => {
+                let store = self.store()?;
+                let get = |k| store.setting(k).map_err(store_error);
+                Ok(json!({
+                    "done": get(SETTING_FIRST_RUN)?.as_deref() == Some("1"),
+                    "consent": get(SETTING_CONSENT)?,
+                }))
+            }
+            "firstrun.consent" => {
+                let c: ConsentParams = params(p)?;
+                let answer = if c.accept { "accepted" } else { "declined" };
+                self.store()?
+                    .set_setting(
+                        SETTING_CONSENT,
+                        &format!("{answer} {}", verity_store::utc_now()),
+                    )
+                    .map_err(store_error)?;
+                self.session.input(Input::SetEnabled(c.accept)).await;
+                Ok(self.status(u64::MAX))
+            }
+            "firstrun.finish" => {
+                self.store()?
+                    .set_setting(SETTING_FIRST_RUN, "1")
+                    .map_err(store_error)?;
+                Ok(json!({ "done": true }))
+            }
+
+            "lab.list" => self.lab.list().map_err(invalid),
+            "lab.get" => params::<IdParams>(p).and_then(|i| self.lab.get(i.id).map_err(invalid)),
+            "lab.new" => {
+                let id = params(p).and_then(|n| self.lab.create(n).map_err(invalid))?;
+                self.lab.get(id).map_err(invalid)
+            }
+            "lab.start" => {
+                let i: IdParams = params(p)?;
+                lab_admin(caller, self.lab.changes_the_pc(i.id))?;
+                self.lab.start(i.id).await.map_err(invalid)
+            }
+            "lab.abort" => {
+                let i: IdParams = params(p)?;
+                self.lab.abort(i.id).await.map_err(invalid)?;
+                self.lab.get(i.id).map_err(invalid)
+            }
+            "lab.keep" => {
+                let i: IdParams = params(p)?;
+                lab_admin(caller, self.lab.changes_the_pc(i.id))?;
+                self.lab.keep(i.id).map_err(invalid)
+            }
+            "lab.plan" => {
+                let h: LabPlanParams = params(p)?;
+                Ok(self.lab.plan_hint(h.game_id, &h.scene))
             }
 
             "doctor.run" => {
@@ -1187,7 +1261,20 @@ impl Handler for Service {
                 let store = Arc::clone(&self.store);
                 let report = tokio::task::spawn_blocking(move || {
                     let s = store.lock().unwrap_or_else(|e| e.into_inner());
-                    crate::doctor::run(&s, p)
+                    let session = p.session_id;
+                    let mut report = crate::doctor::run(&s, p)?;
+                    if let Some(gid) = session
+                        .map(|id| s.bounds(id))
+                        .transpose()?
+                        .and_then(|b| b.game_id)
+                    {
+                        let settled: Vec<String> = crate::lab::settled_against(&s, gid)
+                            .into_iter()
+                            .map(|(id, _)| id)
+                            .collect();
+                        crate::doctor::drop_tested(&mut report, &settled);
+                    }
+                    Ok(report)
                 })
                 .await
                 .map_err(internal)?

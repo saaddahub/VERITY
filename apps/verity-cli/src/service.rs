@@ -55,8 +55,13 @@ pub fn install(exe: Option<PathBuf>) -> anyhow::Result<()> {
     let dir = verity_sys::paths::install_dir();
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let dst = dir.join(EXE);
-    std::fs::copy(&src, &dst)
-        .with_context(|| format!("copy service binary to {}", dst.display()))?;
+    // The installer puts the files in place itself; copying a file onto
+    // itself would truncate it.
+    let in_place = std::fs::canonicalize(&src).ok() == std::fs::canonicalize(&dst).ok();
+    if !in_place {
+        std::fs::copy(&src, &dst)
+            .with_context(|| format!("copy service binary to {}", dst.display()))?;
+    }
 
     // PresentMon goes beside the service: next to this exe in a release layout,
     // or in tools/presentmon when run from a cargo target directory.
@@ -67,6 +72,7 @@ pub fn install(exe: Option<PathBuf>) -> anyhow::Result<()> {
         .iter()
         .find(|p| p.is_file())
     {
+        Some(_) if in_place => {}
         Some(found) => {
             std::fs::copy(found, dir.join(PRESENTMON)).context("copy PresentMon")?;
         }
@@ -117,14 +123,23 @@ pub fn stop() -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn uninstall() -> anyhow::Result<()> {
+pub fn installed() -> bool {
+    open(ServiceAccess::QUERY_STATUS).is_ok()
+}
+
+/// Stops and deletes the service registration; leaves the files.
+pub fn unregister() -> anyhow::Result<()> {
     let service = open(ServiceAccess::STOP | ServiceAccess::QUERY_STATUS | ServiceAccess::DELETE)?;
     if service.query_status()?.current_state != ServiceState::Stopped {
         service.stop().context("stop the service")?;
         wait_for(&service, ServiceState::Stopped)?;
     }
     service.delete().context("delete the service")?;
-    drop(service);
+    Ok(())
+}
+
+pub fn uninstall() -> anyhow::Result<()> {
+    unregister()?;
 
     // The process may take a moment to exit and release its image file.
     let dir = verity_sys::paths::install_dir();

@@ -2,6 +2,157 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-12 — M8 finished and M9 Release: what was built
+
+- **`power.session_scheme`** (owner: "anything that lets the user have extra
+  power"): during a session Verity copies the active plan to a fixed GUID,
+  "Verity game session", with minimum processor state 100%, EPP 0, boost
+  aggressive and minimum cores 100%, AC only, and switches to it; the revert
+  switches back and deletes the copy. It is not core unparking: no parking
+  registry values are written and the plan is Windows' own copy. Not
+  applicable when the active plan is already at those values (this PC's
+  "Turbo" plan).
+- **`gpu.hags_toggle`** writes `HwSchMode` (2 on, 1 off; absent means the
+  driver default) and needs a restart. Capability comes from
+  `D3DKMTQueryAdapterInfo(KMTQAITYPE_WDDM_2_7_CAPS)`. `actions.apply`
+  refuses it: it runs only inside a long-form Lab test, or when the user
+  keeps one that improved things.
+- **Long-form Lab**: 6+ blocks, 3 runs per boot, each arm of a block one
+  boot; the rigorous analysis on the per-boot means. Verity applies or
+  undoes the change after the boot's last run and asks the user to restart;
+  a run counts only on a later boot (boot time from `GetTickCount64`) and,
+  for GPU scheduling, only when the driver reports the wanted state. Because
+  the change is persistent it gets the first-change restore point (or the
+  user's go-ahead without one) and needs an elevated client. Owner approved
+  restarts that the user confirms each time; Verity never restarts the PC.
+- **Installer**: Tauri's NSIS bundle, per-machine, with hooks that call
+  `verity setup`, so install and uninstall logic is Rust, not NSIS script.
+  The uninstaller keeps `%ProgramData%\Verity` unless the user ticks
+  "Delete the application data", so a reinstall still has the journal.
+  Upgrades skip the undo. Tauri downloads NSIS at build time; nothing is
+  downloaded at install or run time.
+- **Licence notices** list every crate in the Windows dependency graph
+  (build and test tools included, so the list is a superset) and the npm
+  production packages, plus PresentMon's licence in full.
+- **Network check**: the checklist asks for a firewall log; the admin script
+  samples every Verity process's TCP and UDP endpoints instead, which needs
+  no firewall change. The firewall-log check stays manual.
+- **Safety gap closed**: the long-form Lab could have let a standard-user
+  app make a machine-wide change; `lab.start` and `lab.keep` now refuse it.
+
+## 2026-12-12 — M8 Depth: what was built and where it differs from the spec
+
+- **Doctor D030–D034** (driver latency spikes, Defender scans, Windows
+  Update, heavy background disk use, overlays). The kernel collector now
+  records the game's loaded modules once each (`module` events) and real
+  disk burst sizes (`disk_burst`, MB per window). D033 says "at least",
+  because only disk bursts are measured; network use per process is not.
+  The overlay list (11 names) is marked (verify).
+- **Strict passive also triggers on loaded modules**: a game that loaded a
+  known anti-cheat module in any recorded session is strict passive, on top
+  of folder markers, running services and the user's flag.
+- **`sched.game_priority` is applied only by Session Mode**, never through
+  `actions.apply` (it opens the game). Before applying, the service checks
+  that the game is in the library, has at least one Standard recording (so
+  its modules are known) and is not strict passive. The priority is read
+  from the system process snapshot, which opens no process; only the change
+  itself opens the game, with `PROCESS_SET_INFORMATION`. A priority someone
+  else set is left alone; undo goes back to Normal.
+- **Handle audit**: `apps/verity-cli/tests/handle_audit_e2e.rs` (elevated,
+  `tools\m8-admin.ps1`) watches every `OpenProcess` call with the
+  Microsoft-Windows-Kernel-Audit-API-Calls ETW provider while a strict
+  passive framegen session runs with `sched.game_priority` on, and fails if
+  the service or its children opened the game. It first opens the game
+  itself and requires the trace to see that, so a broken trace cannot pass.
+  The event id (5) and payload layout are (verify) until it runs.
+- **Pooling** (Frame Story step 6): each session's per-pair counts are kept
+  in `session_cache` (migration 006) when its story is computed (at session
+  end, or when opened). The pool is the game's last 20 sessions and the
+  PC's last 20 sessions, tested as K of N against the mean chance rate,
+  with Holm across pooled pairs. Either pool calling a cause likely
+  promotes "possible" to "likely". Sessions recorded before M8 join only
+  once their story is opened (shortcut in `story.rs`).
+- **"Verified fixed" without knowing a remedy was applied.** Verity cannot
+  see whether a guide was followed, so Frame Story marks a cause fixed when
+  it coincided with stutter in an earlier session and in none of the 3 or
+  more sessions since, with stutters per minute while it did and since.
+  Doctor does the same per session finding (same rule, same title) over
+  the game's last 10 sessions, and adds "sessions with this finding: 4 of
+  your last 5" to findings that recur. Doctor's session findings are kept
+  at session end, so the history fills without opening each session.
+- **Not built, waiting on the owner**: the long-form Lab protocol (it
+  needs reboots, and its only reboot action, `gpu.hags_toggle`, is "ask
+  the human") and `power.session_scheme` (its minimum-processor-state
+  tuning sits next to the blacklisted core unparking). Optional items
+  (native ETW frame capture, live monitor window) were not started.
+
+## 2026-12-11 — M6 UI: first run, generated types, long sessions
+
+- **Session Mode is off until the user agrees.** It used to default to on.
+  The first-run flow (`#welcome`: the loop, a real games and Doctor scan, the
+  consent screen listing each default-on session action with its undo, then
+  "play something") records the answer as `session_mode.consent`
+  ("accepted <utc>" or "declined <utc>") and `first_run.done`. Settings links
+  back to the consent screen. The admin tests turn Session Mode on themselves,
+  so they are unaffected.
+- **TypeScript types generated with ts-rs**, as a test-only dependency (no
+  cost in the shipped binaries): `cargo test` writes
+  `apps/verity-ui/src/generated/` for the types that are Rust structs (lab
+  results, profiles, the action catalog). `api.ts` imports them, and
+  `tools/check.ps1` fails if the files differ from what is committed. The
+  first run already caught a drift: `Profile.strict_passive` was missing in
+  the app. Most service replies are built with `json!` rather than structs,
+  so their types stay hand-written; moving them to structs is future work.
+  u64 fields that hold small values are typed `number` (`#[ts(type)]`);
+  the Lab seed can exceed 2^53 and loses precision in the app (display only).
+- **3-hour timeline**: measured in the browser with 1.55 million frames
+  (3 h at 144 FPS): 48 MB of JSON parses in 90 ms and one min/max pass per
+  pixel column takes 22 ms. The chart redid that pass on every animation
+  frame and resize; it now runs once per width, so redraws cost the column
+  count. Frames still load whole rather than in chunks (one load per open).
+
+## 2026-12-11 — M7 The Lab: what was built and where it differs from the spec
+
+Built: `verity-lab` (statistics, plan, verdicts), stored experiments and runs,
+the service's `lab.*` methods, the Lab screen, Doctor filtering, and the
+framegen end-to-end tests (`tools/m7-admin.ps1`).
+
+- **Simulation results** (`cargo test -p verity-lab`, 2,000 experiments, 3% run
+  noise): with no true effect, improves or hurts stays at or under 5% for 6, 8
+  and 12 blocks; with a 3T effect, improves is found at least 80% of the time
+  for 6 and 8 blocks, and hurts for a 3T loss.
+- **Session Mode stands aside during an experiment.** It would record the game
+  and apply its own profile on top of the arm under test. The Lab turns it off
+  at the first run, remembers that (`lab.restore_session_mode`) and turns it
+  back on when no experiment is still running. The change itself goes through
+  Session Mode's journal-backed actions (`Msg::Lab`), so it is snapshotted
+  before it is made and put back by the usual crash recovery.
+- **Testable actions** are the session actions (`SESSION_ORDER`), not a new
+  `lab_testable` flag: they are the ones that can be switched per run and put
+  back. Manual changes (the user flips something when told) cover the rest.
+- **Benchmark protocol**: Verity does not detect a benchmark's start and end.
+  The user presses Start when told; the run is the same fixed-length capture
+  as a guided run. The grade stays "Strong" because the content is repeatable.
+- **Run validity checks built**: no frames, charger plugged or pulled, game
+  not in front (needs the desktop app's reports), a Verity security scan
+  running, a capture gap, measured time off by more than 5%. **Not built**:
+  Windows Update install detection, throttled-time share against the block
+  partner, and the "capped" share (Verity has no throttle or bottleneck series
+  per run yet). The result card does not claim these were checked.
+- **Practice run**: timed, not recorded. A sitting is the service's lifetime,
+  so a restart asks for a practice run again.
+- **Quick mode** reuses the rigorous analysis for the table and applies the
+  quick rule to the verdict only. Calibration (A/A) stores the coefficient of
+  variation per metric for its (game, scene); a rigorous experiment for the
+  same scene plans its block count from it.
+- **Holm** is implemented (`stats::holm`) but no queue of experiments exists
+  yet, so it is not applied anywhere. The observational protocol and the CLI
+  (`verity lab ...`) are not built: the app is the focus (owner, 2026-11-16).
+- **Doctor**: a rigorous "hurts" or "no measurable effect" for an action on a
+  game removes that action from Doctor's Lab suggestions for that game's
+  sessions, with a line saying why.
+- **Dependency**: `rand_chacha` for the seeded block order (the stack names it).
+
 ## 2026-12-11 — M11 Network Control: the controls
 
 - **Five catalog actions, all run by the service, all need an elevated

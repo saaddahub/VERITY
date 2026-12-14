@@ -139,6 +139,68 @@ mod tests {
         assert_eq!(code(&c.handle(wrong, &Fake).await), INVALID_REQUEST);
     }
 
+    /// docs/09-safety.md section 8, "IPC fuzzing": seeded random and mutated
+    /// frames through the framing reader and the connection state machine.
+    /// Every input gets a JSON-RPC answer or an I/O error; nothing panics.
+    #[tokio::test]
+    async fn fuzzed_frames_never_panic() {
+        use rand_chacha::rand_core::{RngCore, SeedableRng};
+        use tokio::io::AsyncWriteExt;
+        let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(0x5afe);
+        let valid: Vec<Vec<u8>> = [
+            HELLO.to_string(),
+            r#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"protocol":1,"role":"ui"}}"#.into(),
+            r#"{"jsonrpc":"2.0","id":2,"method":"echo","params":{"a":[1,2,{"b":null}]}}"#.into(),
+            r#"{"jsonrpc":"2.0","id":18446744073709551615,"method":"actions.apply","params":{"id":"x"}}"#.into(),
+        ]
+        .into_iter()
+        .map(String::into_bytes)
+        .collect();
+        for i in 0..20_000u32 {
+            let mut raw = match i % 3 {
+                // Pure noise.
+                0 => {
+                    let mut v = vec![0u8; (rng.next_u32() % 300) as usize];
+                    rng.fill_bytes(&mut v);
+                    v
+                }
+                // A valid request with bytes flipped, cut or repeated.
+                _ => valid[(rng.next_u32() as usize) % valid.len()].clone(),
+            };
+            if i % 3 != 0 && !raw.is_empty() {
+                for _ in 0..=(rng.next_u32() % 4) {
+                    let at = (rng.next_u32() as usize) % raw.len();
+                    match rng.next_u32() % 3 {
+                        0 => raw[at] = rng.next_u32() as u8,
+                        1 => raw.truncate(at),
+                        _ => raw.insert(at, b"{}[]\"0:,-e"[(rng.next_u32() % 10) as usize]),
+                    }
+                    if raw.is_empty() {
+                        break;
+                    }
+                }
+            }
+            let mut c = Connection::default();
+            if i % 2 == 0 {
+                call(&mut c, "hello", hello()).await;
+            }
+            let r = c.handle(&raw, &Fake).await;
+            assert!(r.result.is_some() != r.error.is_some(), "input {i}");
+
+            // The same bytes behind a random length prefix.
+            let (mut a, mut b) = tokio::io::duplex(1024);
+            let len = if rng.next_u32() % 2 == 0 {
+                raw.len() as u32
+            } else {
+                rng.next_u32()
+            };
+            let _ = a.write_all(&len.to_le_bytes()).await;
+            let _ = a.write_all(&raw[..raw.len().min(512)]).await;
+            drop(a);
+            let _ = crate::framing::read_frame(&mut b).await;
+        }
+    }
+
     #[tokio::test]
     async fn handler_errors_pass_through() {
         let mut c = Connection::default();

@@ -111,6 +111,71 @@ pub fn recover(store: &Store) -> Option<String> {
     }
 }
 
+fn list_dir(d: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(d)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Why Verity must leave a library game alone (docs/09-safety.md §2,
+/// strict passive mode), or None when game-targeted actions may run.
+pub fn hands_off(store: &Store, game: &verity_store::GameRow) -> Result<Option<String>, String> {
+    let user_flag = store
+        .profile(Some(game.id))
+        .map_err(|e| e.to_string())?
+        .is_some_and(|j| verity_session::profile::load(Some(&j)).strict_passive);
+    let modules = store.game_modules(game.id).map_err(|e| e.to_string())?;
+    let running: Vec<String> = WinActionSys
+        .processes()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    Ok(verity_actions::anticheat::strict_passive(
+        &verity_actions::anticheat::GameFacts {
+            exe_path: &game.exe_path,
+            source: &game.source,
+            user_flag,
+            modules: &modules,
+        },
+        list_dir,
+        &running,
+    ))
+}
+
+/// Session Mode's check before `sched.game_priority`, which opens the game:
+/// a library game, watched at least once (so its loaded modules are known),
+/// and not in strict passive mode. Err holds why the game is left alone.
+fn clear_game(store: &Store, exe: &str) -> Result<(), String> {
+    let games = store.games().map_err(|e| e.to_string())?;
+    let game = games
+        .iter()
+        .find(|g| {
+            std::path::Path::new(&g.exe_path)
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(exe))
+        })
+        .ok_or_else(|| format!("{exe} is not a game in the library"))?;
+    if store
+        .game_modules(game.id)
+        .map_err(|e| e.to_string())?
+        .is_empty()
+    {
+        return Err(format!(
+            "Verity has not yet seen which modules {} loads; it needs one Standard recording first",
+            game.name
+        ));
+    }
+    match hands_off(store, game)? {
+        Some(why) => Err(format!("Verity leaves {} alone: {why}", game.name)),
+        None => Ok(()),
+    }
+}
+
 pub struct JournalActions {
     store: Arc<Mutex<Store>>,
     run: Option<SessionRun>,
@@ -141,6 +206,8 @@ impl JournalActions {
             own_pid: std::process::id(),
             audio: self.audio.clone(),
             recent_foreground: self.left_front.keys().copied().chain(self.front).collect(),
+            game_cleared: false,
+            hands_off: "not checked".into(),
         }
     }
 
@@ -155,15 +222,15 @@ impl JournalActions {
 
 impl SessionActions for JournalActions {
     fn apply(&mut self, game: ProcId, profile: &Profile) {
+        let me = WinActionSys
+            .processes()
+            .ok()
+            .and_then(|ps| ps.into_iter().find(|p| p.key.pid == game.pid));
+        // A manual start after a service restart: look the identity up.
         let created = if game.start != 0 {
             game.start
         } else {
-            // A manual start after a service restart: look the identity up.
-            WinActionSys
-                .processes()
-                .ok()
-                .and_then(|ps| ps.into_iter().find(|p| p.key.pid == game.pid))
-                .map_or(0, |p| p.key.created)
+            me.as_ref().map_or(0, |p| p.key.created)
         };
         let enabled: Vec<String> = profile
             .actions
@@ -171,7 +238,22 @@ impl SessionActions for JournalActions {
             .filter(|(_, s)| s.enabled)
             .map(|(id, _)| id.clone())
             .collect();
-        let signals = self.signals();
+        let mut signals = self.signals();
+        if profile
+            .actions
+            .get("sched.game_priority")
+            .is_some_and(|s| s.enabled)
+        {
+            let check = match &me {
+                Some(p) => {
+                    let store = self.store.lock().unwrap_or_else(|p| p.into_inner());
+                    clear_game(&store, &p.name)
+                }
+                None => Err("the game's process was not found".into()),
+            };
+            signals.game_cleared = check.is_ok();
+            signals.hands_off = check.err().unwrap_or_default();
+        }
         let txn = format!("session-{}-{}", verity_store::utc_now(), game.pid);
         let started = Instant::now();
         let run = self.with_engine(|eng| {

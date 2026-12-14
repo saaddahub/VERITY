@@ -36,7 +36,7 @@ fn find(id: &str) -> anyhow::Result<&'static dyn verity_actions::Action> {
         .with_context(|| format!("{id} is not in the action catalog (see `verity actions list`)"))
 }
 
-fn journal() -> anyhow::Result<RemoteJournal> {
+pub fn journal() -> anyhow::Result<RemoteJournal> {
     Ok(RemoteJournal::connect(Role::Cli)?)
 }
 

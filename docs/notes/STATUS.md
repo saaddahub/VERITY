@@ -220,6 +220,97 @@ Branch `m4-m5-session-story`. Verified on the dev laptop by
 - Steam launch config not read; largest eligible exe is the main exe
 - no session actions until M3
 
+## M6 — UI: built, real-app checks pending (2026-12-11)
+
+**Works**
+- Every screen runs against the service; the Lab is in too (M7).
+- First run: loop, scan, Session Mode consent (recorded with the time),
+  "play something". Checked in the browser preview with the keyboard only.
+- TypeScript types for Rust structs are generated (ts-rs); drift fails
+  `tools\check.ps1`.
+- 1366×768: Home, Sessions, Lab and first run fit. Text contrast: every
+  token pair passes WCAG AA (lowest 4.6:1, `--ink-3` on raised panels).
+- Timeline on a 3-hour session: see `docs/notes/decisions.md` (M6).
+
+**Pending (owner)**
+- In the real app: first run on a fresh data folder; closing the window
+  leaves the tray running; panic from the tray and the hotkey.
+
+## M9 — Release: built, gate checks pending (2026-12-12)
+
+**Works**
+- NSIS installer (`tools\release.ps1`; `target\release\bundle\nsis\Verity_0.1.0_x64-setup.exe`,
+  5.7 MiB, built here): per-machine install to `C:\Program Files\Verity`,
+  bundles the CLI, the service, PresentMon (hash checked before the build),
+  the user guide and `THIRD-PARTY-NOTICES.txt` (`tools\notices.ps1`).
+- Installer hooks call `verity setup install` (registers and starts the
+  service from the install folder) and `verity setup remove [--purge]`
+  (undo everything through the journal, then switch away from and delete a
+  leftover "Verity game session" plan, remove the Run entry and the
+  service). An upgrade (`/UPDATE`) only stops the service.
+- Code-signing hook: `VERITY_SIGN_THUMBPRINT` signs both binaries, the app
+  and the installer with SHA-256 and a timestamp; unsigned builds warn.
+- User guide: `docs/user-guide.md` (shipped in the install folder).
+- Safety checklist automation: see `docs/09-safety.md` section 8.
+
+**Pending**
+- Owner, elevated: `tools\m9-admin.ps1` (silent install, kill tests against
+  the installed service with a network watch, silent uninstall and a trace
+  check). Then the roadmap acceptance on a fresh Windows 11 and a fresh
+  Windows 10 22H2 VM, the power-loss test and the firewall-log check.
+- A code-signing certificate from the owner.
+
+## M8 — Depth: built, admin checks pending (2026-12-12)
+
+**Works (tests pass)**
+- Doctor D030–D034 with fire, near-miss and missing-data tests.
+- Strict passive from a loaded anti-cheat module; the service's check is
+  shared by `sched.game_priority_ifeo` and Session Mode.
+- `sched.game_priority`: round trip Normal to Above normal and back; a
+  priority set by someone else is left alone; Session Mode never touches a
+  game the service did not clear.
+- Frame Story pooling over 20 sessions (game and PC) and "verified fixed";
+  Doctor recurrence ("4 of your last 5") and "verified fixed".
+- App: pooled line under each cause, "Verified fixed" groups on Frame Story
+  and on "What held this session back", checked in the browser preview.
+
+**Pending (owner, elevated)**
+- `tools\m8-admin.ps1`: the handle audit (strict passive game never opened)
+  and the IFEO priority round trip.
+
+**Added later the same day (owner approved)**: `power.session_scheme` (a
+full-speed copy of the active plan during sessions), `gpu.hags_toggle` and
+the long-form Lab protocol across restarts (three runs per boot, Verity asks
+for each restart and never restarts the PC). Verified here: the session plan
+round trip on the real PC (`real.rs` `session_scheme`, unelevated); the HAGS
+probe reads the RTX 3050 as supported and on. A real long-form run is not
+done.
+
+**Not built**: optional native frame capture and live monitor.
+
+## M7 — The Lab: built, admin checks pending (2026-12-11)
+
+**Works (tests pass)**
+- Statistics: exact sign-flip p-values and t-intervals against hand counts
+  (n = 3..8), Holm, planning from noise, seeded order.
+- Simulations: false positives at or under 5% (6, 8, 12 blocks); power at
+  least 80% at 3T (6 and 8 blocks).
+- Experiments are stored with every run; `lab.get` works out the next step
+  from the stored runs, so an experiment resumes after a restart. Invalid
+  runs leave their slot open and are repeated.
+- "Keep for this game" writes the action into the game's profile with
+  `proven_by`; a rigorous non-improving verdict stops Doctor suggesting it.
+- Lab screen checked in the browser preview: new experiment form, list,
+  next step with progress, result card with paired plot.
+
+**Pending (owner, elevated)**
+- `tools\m7-admin.ps1`: the framegen A/A experiment (with a service restart
+  halfway) and the 10%-cheaper experiment.
+- Manual: pull the charger mid-run and see the run repeated; one real
+  rigorous experiment on a real game end to end.
+
+**Not built**: see `docs/notes/decisions.md` (2026-12-11, M7).
+
 ## M11 — Network Control: controls built, admin checks pending (2026-12-11)
 
 `net.live` meter (2026-12-08) plus the controls: a level per app on the

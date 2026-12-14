@@ -102,6 +102,16 @@ pub struct MemoryLists {
     pub standby: u64,
 }
 
+/// Verity's own power plan for game sessions (`power.session_scheme`): a
+/// fixed GUID so crash recovery and the uninstaller find it.
+pub const SESSION_SCHEME: &str = "5f7e1c2a-9b3d-4e6f-8a1b-0c2d3e4f5a6b";
+/// Processor power settings (subgroup `SUB_PROCESSOR`), verified with
+/// `powercfg /qh` on Windows 11 build 26300.
+pub const PROC_MIN_STATE: &str = "893dee8e-2bef-41e0-89c6-b55d0929964c";
+pub const PROC_EPP: &str = "36687f9e-e3a5-4dbf-b1dc-15eb381c6863";
+pub const PROC_BOOST_MODE: &str = "be337238-0d82-4146-a960-4f3749d470c7";
+pub const PROC_MIN_CORES: &str = "0cc5b647-c1df-4637-891a-dec35c318583";
+
 /// The Windows calls actions make. The service uses the process and power
 /// parts; the user agent uses the registry (current user only) and display parts.
 pub trait ActionSys: Send + Sync {
@@ -111,6 +121,10 @@ pub trait ActionSys: Send + Sync {
     fn default_cpu_sets(&self, p: ProcKey) -> Result<Vec<u32>, ProcError>;
     /// An empty list clears the process's default CPU sets.
     fn set_default_cpu_sets(&self, p: ProcKey, sets: &[u32]) -> Result<(), ProcError>;
+    /// Base priority (8 normal, 10 above normal, ...) from the system-wide
+    /// process snapshot, which opens no process: how a game's priority is
+    /// read (docs/09-safety.md §2).
+    fn base_priority(&self, p: ProcKey) -> Result<i32, ProcError>;
     /// The priority class (`GetPriorityClass`).
     fn priority_class(&self, p: ProcKey) -> Result<u32, ProcError>;
     /// Refuses any class but the four [`settable_priority`] ones.
@@ -128,6 +142,19 @@ pub trait ActionSys: Send + Sync {
     /// when this Windows has no power-mode API.
     fn power_overlay(&self) -> Result<Option<String>, OsError>;
     fn set_power_overlay(&self, guid: &str) -> Result<(), OsError>;
+    /// Hardware-accelerated GPU scheduling now: None when no graphics
+    /// adapter supports it, else whether a supporting adapter has it on.
+    fn hags(&self) -> Result<Option<bool>, OsError>;
+    /// The active power plan's GUID, lowercase.
+    fn active_scheme(&self) -> Result<String, OsError>;
+    fn set_active_scheme(&self, guid: &str) -> Result<(), OsError>;
+    /// A processor setting's plugged-in value in `scheme`; None when absent.
+    fn scheme_value(&self, scheme: &str, setting: &str) -> Result<Option<u32>, OsError>;
+    /// Copies plan `from` as [`SESSION_SCHEME`] (replacing an old copy) and
+    /// sets these processor settings' plugged-in values; battery values stay.
+    fn make_session_scheme(&self, from: &str, values: &[(&str, u32)]) -> Result<(), OsError>;
+    /// Removes [`SESSION_SCHEME`]; succeeds when it does not exist.
+    fn delete_session_scheme(&self) -> Result<(), OsError>;
 
     /// Values under `HKEY_CURRENT_USER\<key>`.
     fn reg_get(&self, key: &str, name: &str) -> Result<Option<RegValue>, OsError>;
@@ -185,7 +212,9 @@ pub const DO_POLICY_KEY: &str = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOp
 /// Where "Do not use NLA" lives (`net.qos_nla`, Microsoft KB 2733528).
 pub const TCPIP_QOS_KEY: &str = r"SYSTEM\CurrentControlSet\Services\Tcpip\QoS";
 /// The only `HKEY_LOCAL_MACHINE` keys `machine_reg_*` may touch.
-pub const MACHINE_KEYS: [&str; 2] = [DO_POLICY_KEY, TCPIP_QOS_KEY];
+/// Hardware-accelerated GPU scheduling (`gpu.hags_toggle`), value `HwSchMode`.
+pub const GRAPHICS_DRIVERS_KEY: &str = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+pub const MACHINE_KEYS: [&str; 3] = [DO_POLICY_KEY, TCPIP_QOS_KEY, GRAPHICS_DRIVERS_KEY];
 
 /// One QoS policy matching an app by its file name (outbound traffic only).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

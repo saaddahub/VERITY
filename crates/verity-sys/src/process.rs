@@ -7,7 +7,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+use windows::Win32::System::SystemInformation::{GetSystemTimePreciseAsFileTime, GetTickCount64};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 use crate::{from_wide, hresult};
@@ -26,6 +26,14 @@ pub fn qpc_freq() -> u64 {
     // SAFETY: `f` is a valid out-parameter; the call cannot fail on supported Windows.
     let _ = unsafe { QueryPerformanceFrequency(&mut f) };
     f as u64
+}
+
+/// When Windows last started, in seconds since 1601 (UTC). Stable within a
+/// boot to a second or so; a restart changes it.
+pub fn boot_time_s() -> u64 {
+    // SAFETY: GetTickCount64 has no preconditions.
+    let up_ms = unsafe { GetTickCount64() };
+    (filetime_now() / 10_000_000).saturating_sub(up_ms / 1000)
 }
 
 /// Current UTC time as a FILETIME (100 ns since 1601).

@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## What Verity is
 
@@ -111,6 +111,14 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   0.78% with the window open. Service game check runs every 5 s; audio
   sessions are listed only during a session; the page stops polling while
   minimised. Measurements in `docs/notes/decisions.md`.
+- **M6 finished in code** (2026-12-11): first-run flow with Session Mode
+  consent (Session Mode is now off until accepted), ts-rs generated types
+  (`cargo test` writes `apps/verity-ui/src/generated`), faster long-session
+  timeline. Real-app checks pending (tray, panic, fresh first run).
+- **M7 The Lab built** (2026-12-11): `verity-lab` statistics with simulation
+  tests, stored experiments, `lab.*` service methods, the Lab screen, Doctor
+  stops suggesting what the Lab rejected. Admin checks pending
+  (`tools\m7-admin.ps1`); what is not built is in `docs/notes/decisions.md`.
 - **Brand and Settings** (2026-12-11): new logo, the split V, white on a
   black tile (`design/logo/`, app icons regenerated). The accent is red
   (`--spot` #dc2626, `--spot-text` #ff7a7a for text). A Settings screen holds
@@ -119,34 +127,54 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   `verity-settings.json`. Owner asked about cloud accounts and sync: advised
   no for now (SYSTEM service pulling remote config, settings are
   machine-specific); a settings file now, optional OneDrive-folder sync later.
+- **M8 Depth, built in part** (2026-12-12): Doctor D030–D034, strict passive
+  from loaded anti-cheat modules, `sched.game_priority` in Session Mode (only
+  for a cleared game), a handle-audit test, Frame Story pooling over 20
+  sessions and "verified fixed" for causes and Doctor findings. Waiting on
+  the owner, then built the same day with approval: `power.session_scheme`,
+  `gpu.hags_toggle` and the long-form Lab across restarts. Admin checks:
+  `tools\m8-admin.ps1`.
+- **M9 Release, built** (2026-12-12): NSIS installer (`tools\release.ps1`)
+  with `verity setup install/remove` hooks (uninstall undoes everything,
+  deletes a leftover session plan, removes the Run entry and service),
+  licence notices, code-signing hook (`VERITY_SIGN_THUMBPRINT`), user guide
+  (`docs/user-guide.md`), safety checklist automation (IPC fuzz, blacklist
+  and network scans, drift tests). Gate checks pending: `tools\m9-admin.ps1`,
+  fresh-VM install test, power-loss test, a signing certificate.
 - **Scope broadened** to everyday PC use (`docs/01-vision.md` pillar 6).
 - Project report PDF for the co-developer: `docs/report/` (kept local, not in git).
 
 ## Next (in order)
 
-0. **Owner, elevated** (one administrator terminal, in this order):
+0. **Owner, for the release:** a code-signing certificate (then set
+   `VERITY_SIGN_THUMBPRINT` and run `tools\release.ps1`); run
+   `tools\m9-admin.ps1` elevated after the scripts below; install on a fresh
+   Windows 11 and Windows 10 22H2 VM, play, uninstall; the power-loss test.
+1. **Owner, elevated** (one administrator terminal, in this order):
    `tools\m2-admin.ps1` (reinstalls the service from this build and runs the
    Doctor checks), `tools\phase2-admin.ps1`, `tools\m10-admin.ps1`, then
-   `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`). Also still
+   `tools\m11-admin.ps1` (the `net` probe must print `LAYOUT OK`), then
+   `tools\m7-admin.ps1` (about 12 minutes; framegen windows open and close),
+   then `tools\m8-admin.ps1` (handle audit, about 1 minute). Also still
    open: M12's manual check (free space, restore one file) and D003 (set the
    display to 60 Hz, run `verity doctor`, set it back).
-1. **M11 manual checks** (list in `docs/notes/STATUS.md`): upload limit
+2. **M11 manual checks** (list in `docs/notes/STATUS.md`): upload limit
    accuracy, DSCP on the wire, block and unblock a real app. Then Phase 3
    (GPU driver profiles, hardware advisor, the Lab), which needs owner
    sign-off per new action. Doctor rules D030–D034 come after.
-2. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
+3. **Owner's manual checks for M4/M5:** sleep the laptop during a session;
    play a real game 15 minutes with Session Mode on (audio, voice chat, capture
    software normal); open that session's Frame Story and judge its top cause.
-3. **Finish the app's design review** for the new art-first design: take
+4. **Finish the app's design review** for the new art-first design: take
    fresh screenshots of every screen into `.impeccable/review/`, run the
    finish reviewer, then write `DESIGN.md` with the impeccable documenter.
-4. **Record the "not fully offline" decision** (owner, 2026-11-16) in
+5. **Record the "not fully offline" decision** (owner, 2026-11-16) in
    `docs/09-safety.md`, `docs/01-vision.md`, `PRODUCT.md` (it still says "Fully
    offline") and `docs/notes/decisions.md`.
-5. **FreeLLMAPI fallback for Claude Code.** Waiting on the owner to install the
+6. **FreeLLMAPI fallback for Claude Code.** Waiting on the owner to install the
    FreeLLMAPI router and add free provider keys.
-6. **Verity chat assistant** in the app, powered by FreeLLMAPI (owner request).
-7. **Desktop smoothness** (`record --desktop`): `dwm.exe` has long idle gaps, so
+7. **Verity chat assistant** in the app, powered by FreeLLMAPI (owner request).
+8. **Desktop smoothness** (`record --desktop`): `dwm.exe` has long idle gaps, so
    it needs its own metric before it can ship.
 
 ## Open questions for the owner
@@ -161,12 +189,13 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-12-08)
+## Last session (2026-12-12)
 
-Owner away, bypass permissions on, asked to finish the milestones that were
-behind. Built, in order: M2 Doctor, Phase 2 catalog actions, M10 Process
-Rules v1 and the M11 network meter with its screen. Stopped before anything
-`CLAUDE.md` says to ask about (reboots, new HKLM writes, new catalog actions).
-Every elevated check is still to run (Next, item 0). UI screens were built
-straight in code, without a Figma pass first. Branch `m4-m5-session-story`,
-not pushed.
+Owner asked to complete the remaining milestones today. Built: M8 Depth
+(Doctor D030–D034, strict passive from modules, `sched.game_priority`,
+handle audit, pooling and "verified fixed", the session power plan, GPU
+scheduling and the long-form Lab across restarts) and M9 Release (installer
+and uninstaller with undo-everything, signing hook, notices, user guide,
+safety checklist automation). The installer builds here. Still open: the
+elevated scripts and VM tests (Next, items 0 and 1) and a signing
+certificate. Branch `m4-m5-session-story`, pushed to GitHub.

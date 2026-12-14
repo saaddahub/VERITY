@@ -5,32 +5,39 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use verity_core::actions::{
     ActionSys, Executor, ProcKey, RegValue, Scope, StartupPlace, Throttle, EXECUTION_SPEED,
+    GRAPHICS_DRIVERS_KEY, PROC_BOOST_MODE, PROC_EPP, PROC_MIN_CORES, PROC_MIN_STATE,
+    SESSION_SCHEME,
 };
 
 use crate::{params, snapshot_of, Action, ActionError, ActionInfo, Risk};
 
 /// Session actions in the order a session applies them.
-pub const SESSION_ORDER: [&str; 6] = [
+pub const SESSION_ORDER: [&str; 8] = [
+    "power.session_scheme",
     "power.session_overlay",
     "services.session_pause",
     "memory.standby_purge",
     "net.do_background_limit",
     "sched.background_ecoqos",
     "sched.background_cpusets",
+    "sched.game_priority",
 ];
 
-pub fn all() -> [&'static dyn Action; 17] {
+pub fn all() -> [&'static dyn Action; 20] {
     [
+        &SessionScheme,
         &PowerOverlay,
         &ServicePause,
         &StandbyPurge,
         &EcoQos,
         &CpuSets,
+        &GamePriority,
         &GpuPreference,
         &MaxRefresh,
         &GameMode,
         &DxGlobal,
         &StartupDisable,
+        &HagsToggle,
         &IfeoPriority,
         &crate::rules::RuleApply,
         &crate::net::AppDscp,
@@ -132,6 +139,86 @@ impl Action for PowerOverlay {
         }
         let s: OverlaySnap = snapshot_of(snap)?;
         Ok(sys.set_power_overlay(&s.overlay)?)
+    }
+}
+
+/* ---------------- power.session_scheme ---------------- */
+
+/// Plugged-in processor values of the session plan: full minimum speed, the
+/// energy preference at performance, aggressive boost, every core awake.
+const SESSION_VALUES: [(&str, u32, &str); 4] = [
+    (PROC_MIN_STATE, 100, "Minimum processor speed"),
+    (PROC_EPP, 0, "Energy preference (0 = performance)"),
+    (PROC_BOOST_MODE, 2, "Boost mode (2 = aggressive)"),
+    (PROC_MIN_CORES, 100, "Cores kept awake"),
+];
+
+pub struct SessionScheme;
+
+static SESSION_SCHEME_INFO: ActionInfo = ActionInfo {
+    id: "power.session_scheme",
+    title: "Full-speed power plan while you play",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Switches to a copy of your power plan, named \"Verity game session\", in which the processor runs at full speed, boosts aggressively and keeps every core awake while plugged in.",
+    why: "The processor does not slow down between busy moments, so frame times stay steadier.",
+    downside: "More heat, fan noise and power use while you play. Battery settings are not changed. Test it in the Lab first.",
+    undo: "Your own power plan comes back when the game closes, and the copy is deleted.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct SchemeSnap {
+    scheme: String,
+}
+
+impl Action for SessionScheme {
+    fn info(&self) -> &'static ActionInfo {
+        &SESSION_SCHEME_INFO
+    }
+    fn plan(&self, sys: &dyn ActionSys, _: &Value) -> Result<String, ActionError> {
+        let cur = sys.active_scheme()?;
+        if cur == SESSION_SCHEME {
+            return Err(na("the Verity game session plan is already active"));
+        }
+        let mut changes = Vec::new();
+        for (k, v, name) in SESSION_VALUES {
+            let now = sys.scheme_value(&cur, k)?;
+            if now != Some(v) {
+                let was = now.map_or("not set".into(), |n| n.to_string());
+                changes.push(format!("{name}: {was} -> {v}"));
+            }
+        }
+        if changes.is_empty() {
+            return Err(na(
+                "your power plan already runs the processor at full speed when plugged in",
+            ));
+        }
+        Ok(format!(
+            "Power plan {cur} -> copy \"Verity game session\" (plugged in only): {}",
+            changes.join("; ")
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(SchemeSnap {
+            scheme: sys.active_scheme()?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, _: &Value) -> Result<(), ActionError> {
+        let from = sys.active_scheme()?;
+        let values: Vec<(&str, u32)> = SESSION_VALUES.iter().map(|(k, v, _)| (*k, *v)).collect();
+        sys.make_session_scheme(&from, &values)?;
+        Ok(sys.set_active_scheme(SESSION_SCHEME)?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, _: &Value) -> Result<bool, ActionError> {
+        Ok(sys.active_scheme()? == SESSION_SCHEME)
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: SchemeSnap = snapshot_of(snap)?;
+        sys.set_active_scheme(&s.scheme)?;
+        Ok(sys.delete_session_scheme()?)
     }
 }
 
@@ -878,6 +965,168 @@ impl Action for DxGlobal {
     }
 }
 
+/* ---------------- sched.game_priority ---------------- */
+
+const BASE_NORMAL: i32 = 8;
+const BASE_ABOVE_NORMAL: i32 = 10;
+
+pub struct GamePriority;
+
+static GAME_PRIORITY: ActionInfo = ActionInfo {
+    id: "sched.game_priority",
+    title: "Game at Above normal priority while you play",
+    scope: Scope::Session,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: false,
+    default_enabled: false,
+    what: "Raises the game's CPU priority one step, to Above normal, for the session. Verity opens the game only to set its priority, and never for a game with anti-cheat.",
+    why: "When background work competes for the CPU, the game's threads are scheduled first.",
+    downside: "Background apps, voice chat included, get less CPU while the game is busy. Test it in the Lab first.",
+    undo: "The game goes back to Normal when the session ends, unless something else changed its priority since.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct BaseSnap {
+    base: i32,
+}
+
+impl Action for GamePriority {
+    fn info(&self) -> &'static ActionInfo {
+        &GAME_PRIORITY
+    }
+    fn prepare(&self, sys: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
+        prepare_proc(sys, v)
+    }
+    fn plan(&self, sys: &dyn ActionSys, v: &Value) -> Result<String, ActionError> {
+        let p: ProcParams = params(v)?;
+        match sys.base_priority(p.key())? {
+            BASE_NORMAL => Ok(format!(
+                "{} (pid {}): priority Normal to Above normal",
+                p.name, p.pid
+            )),
+            BASE_ABOVE_NORMAL => Err(na("already at Above normal priority")),
+            // Someone else chose a priority; Verity does not overrule it.
+            b => Err(na(format!("its priority was already changed (base {b})"))),
+        }
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, v: &Value) -> Result<Value, ActionError> {
+        let p: ProcParams = params(v)?;
+        Ok(json!(BaseSnap {
+            base: sys.base_priority(p.key())?
+        }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, v: &Value) -> Result<(), ActionError> {
+        let p: ProcParams = params(v)?;
+        Ok(sys.set_priority_class(p.key(), verity_core::actions::ABOVE_NORMAL_PRIORITY)?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
+        let p: ProcParams = params(v)?;
+        Ok(sys.base_priority(p.key())? == BASE_ABOVE_NORMAL)
+    }
+    fn revert(&self, sys: &dyn ActionSys, v: &Value, snap: &Value) -> Result<(), ActionError> {
+        let p: ProcParams = params(v)?;
+        let s: BaseSnap = snapshot_of(snap)?;
+        if s.base != BASE_NORMAL {
+            return Err(ActionError::Journal(format!(
+                "unexpected snapshot: base {}",
+                s.base
+            )));
+        }
+        Ok(sys.set_priority_class(p.key(), verity_core::actions::NORMAL_PRIORITY)?)
+    }
+}
+
+/* ---------------- gpu.hags_toggle ---------------- */
+
+const HWSCH: &str = "HwSchMode";
+const HWSCH_ON: u32 = 2;
+const HWSCH_OFF: u32 = 1;
+
+pub struct HagsToggle;
+
+static HAGS_TOGGLE: ActionInfo = ActionInfo {
+    id: "gpu.hags_toggle",
+    title: "Turn hardware-accelerated GPU scheduling on or off",
+    scope: Scope::Persistent,
+    executor: Executor::Service,
+    risk: Risk::Medium,
+    needs_reboot: true,
+    default_enabled: false,
+    what: "Sets the Windows switch for hardware-accelerated GPU scheduling, which lets the graphics card manage its own work queue.",
+    why: "On some PCs it lowers latency and steadies frame times; on others it does the opposite. Only a long-form Lab test on this PC can tell.",
+    downside: "Takes effect only after a restart. Used by the long-form Lab, which asks before each restart.",
+    undo: "Verity puts the previous setting back; it takes effect after the next restart.",
+};
+
+#[derive(Serialize, Deserialize)]
+struct HagsParams {
+    on: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct HagsSnap {
+    value: Option<u32>,
+}
+
+fn hwsch(sys: &dyn ActionSys) -> Result<Option<u32>, ActionError> {
+    Ok(match sys.machine_reg_get(GRAPHICS_DRIVERS_KEY, HWSCH)? {
+        Some(RegValue::Dword(v)) => Some(v),
+        _ => None,
+    })
+}
+
+impl Action for HagsToggle {
+    fn info(&self) -> &'static ActionInfo {
+        &HAGS_TOGGLE
+    }
+    fn prepare(&self, _: &dyn ActionSys, v: Value) -> Result<Value, ActionError> {
+        let p: HagsParams = params(&v)?;
+        Ok(json!(p))
+    }
+    fn plan(&self, sys: &dyn ActionSys, v: &Value) -> Result<String, ActionError> {
+        let p: HagsParams = params(v)?;
+        let Some(now) = sys.hags()? else {
+            return Err(na(
+                "no graphics adapter here supports hardware-accelerated GPU scheduling",
+            ));
+        };
+        let want = if p.on { HWSCH_ON } else { HWSCH_OFF };
+        let cur = hwsch(sys)?;
+        if cur == Some(want) || (cur.is_none() && now == p.on) {
+            return Err(na(if p.on {
+                "GPU scheduling is already on"
+            } else {
+                "GPU scheduling is already off"
+            }));
+        }
+        let was = cur.map_or("not set".into(), |c| c.to_string());
+        Ok(format!(
+            "HKLM\\{GRAPHICS_DRIVERS_KEY}: {HWSCH} = {want} ({}; was {was}). Takes effect after a restart.",
+            if p.on { "on" } else { "off" }
+        ))
+    }
+    fn snapshot(&self, sys: &dyn ActionSys, _: &Value) -> Result<Value, ActionError> {
+        Ok(json!(HagsSnap { value: hwsch(sys)? }))
+    }
+    fn apply(&self, sys: &dyn ActionSys, v: &Value) -> Result<(), ActionError> {
+        let p: HagsParams = params(v)?;
+        let want = if p.on { HWSCH_ON } else { HWSCH_OFF };
+        Ok(sys.machine_reg_set(GRAPHICS_DRIVERS_KEY, HWSCH, &RegValue::Dword(want))?)
+    }
+    fn applied(&self, sys: &dyn ActionSys, v: &Value) -> Result<bool, ActionError> {
+        let p: HagsParams = params(v)?;
+        Ok(hwsch(sys)? == Some(if p.on { HWSCH_ON } else { HWSCH_OFF }))
+    }
+    fn revert(&self, sys: &dyn ActionSys, _: &Value, snap: &Value) -> Result<(), ActionError> {
+        let s: HagsSnap = snapshot_of(snap)?;
+        Ok(match s.value {
+            Some(v) => sys.machine_reg_set(GRAPHICS_DRIVERS_KEY, HWSCH, &RegValue::Dword(v)),
+            None => sys.machine_reg_delete(GRAPHICS_DRIVERS_KEY, HWSCH),
+        }?)
+    }
+}
+
 /* ---------------- sched.game_priority_ifeo ---------------- */
 
 /// `CpuPriorityClass` for Above normal. **(verify)** with the admin test
@@ -1151,6 +1400,84 @@ mod tests {
             e.revert(&j.journal_get(row).unwrap().unwrap()),
             RevertOutcome::Superseded
         );
+    }
+
+    #[test]
+    fn hags_round_trip_and_capability() {
+        let sys = FakeSys::default();
+        let a = find("gpu.hags_toggle").unwrap();
+        assert!(a.info().needs_reboot);
+        // No supporting adapter: not offered.
+        assert!(matches!(
+            a.plan(&sys, &json!({"on": true})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        sys.set_hags(Some(true));
+        // On by Windows' default and asked on: nothing to do.
+        assert!(matches!(
+            a.plan(&sys, &json!({"on": true})),
+            Err(ActionError::NotApplicable(_))
+        ));
+        round_trip(
+            &sys,
+            "gpu.hags_toggle",
+            json!({"on": false}),
+            |s| {
+                s.machine_reg_set(GRAPHICS_DRIVERS_KEY, "HwSchMode", &RegValue::Dword(2))
+                    .unwrap()
+            },
+            |s| {
+                s.machine_reg_get(GRAPHICS_DRIVERS_KEY, "HwSchMode")
+                    .unwrap()
+                    .is_none()
+            },
+        );
+    }
+
+    #[test]
+    fn session_scheme_round_trip_and_leaves_a_full_speed_plan_alone() {
+        let sys = FakeSys::default();
+        let mine = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        sys.set_scheme(
+            mine,
+            &[
+                (PROC_MIN_STATE, 5),
+                (PROC_EPP, 50),
+                (PROC_BOOST_MODE, 1),
+                (PROC_MIN_CORES, 10),
+            ],
+        );
+        round_trip(
+            &sys,
+            "power.session_scheme",
+            json!({}),
+            |s| s.set_active_scheme(mine).unwrap(),
+            |s| s.active_scheme().unwrap() == mine && !s.has_scheme(SESSION_SCHEME),
+        );
+        // The copy keeps everything else and changes only plugged-in processor values.
+        let a = find("power.session_scheme").unwrap();
+        a.apply(&sys, &json!({})).unwrap();
+        assert_eq!(
+            sys.scheme_value(SESSION_SCHEME, PROC_MIN_STATE).unwrap(),
+            Some(100)
+        );
+        assert_eq!(sys.scheme_value(mine, PROC_MIN_STATE).unwrap(), Some(5));
+        sys.set_active_scheme(mine).unwrap();
+
+        let turbo = "6fecc5ae-f350-48a5-b669-b472cb895ccf";
+        sys.set_scheme(
+            turbo,
+            &[
+                (PROC_MIN_STATE, 100),
+                (PROC_EPP, 0),
+                (PROC_BOOST_MODE, 2),
+                (PROC_MIN_CORES, 100),
+            ],
+        );
+        assert!(matches!(
+            a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
     }
 
     #[test]
@@ -1478,6 +1805,26 @@ mod tests {
         sys.set_memory(16 * G, 3 * G, 2 * G);
         assert!(matches!(
             a.plan(&sys, &json!({})),
+            Err(ActionError::NotApplicable(_))
+        ));
+    }
+
+    #[test]
+    fn game_priority_round_trip_and_leaves_a_set_priority_alone() {
+        let sys = FakeSys::default();
+        let k = ProcKey { pid: 7, created: 3 };
+        sys.add_proc(k, 1, "game.exe");
+        round_trip(
+            &sys,
+            "sched.game_priority",
+            json!({"pid": 7, "created": 3, "name": "game.exe"}),
+            |s| s.set_prio(k, verity_core::actions::IDLE_PRIORITY, 5),
+            |s| s.prio(k).0 == verity_core::actions::NORMAL_PRIORITY,
+        );
+        sys.set_prio(k, 0x80, 5); // High, set by someone else
+        let a = find("sched.game_priority").unwrap();
+        assert!(matches!(
+            a.plan(&sys, &json!({"pid": 7, "created": 3, "name": "game.exe"})),
             Err(ActionError::NotApplicable(_))
         ));
     }

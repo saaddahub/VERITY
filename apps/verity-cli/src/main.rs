@@ -5,6 +5,7 @@ mod doctor;
 mod service;
 mod session;
 mod sessions;
+mod setup;
 
 use std::process::ExitCode;
 
@@ -27,7 +28,8 @@ const USAGE: &str = "usage:
   verity story show <session> [--json] | export <session> --html <path>
   verity actions list | plan <id> [--param k=v] | apply <id> [--param k=v] [--yes] | revert <journal-id>
   verity journal list [--open] | revert-all
-  verity doctor [--session <id>] [--json]";
+  verity doctor [--session <id>] [--json]
+  verity setup install | remove [--purge]     (run by the installer; elevated)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,6 +41,7 @@ fn main() -> ExitCode {
         ["service", "start"] => service::start(),
         ["service", "stop"] => service::stop(),
         ["service", "uninstall"] => service::uninstall(),
+        ["setup", rest @ ..] => setup::setup(rest),
         ["system", "info"] => system_info(false),
         ["system", "info", "--json"] => system_info(true),
         ["record", rest @ ..] => sessions::record(rest),

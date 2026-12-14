@@ -22,16 +22,21 @@ use verity_core::OsError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum Risk {
     Low,
     Medium,
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ActionInfo {
     pub id: &'static str,
     pub title: &'static str,
+    // Scope and Executor live in verity-core, which has no TS derive here.
+    #[cfg_attr(test, ts(type = "\"session\" | \"persistent\""))]
     pub scope: Scope,
+    #[cfg_attr(test, ts(type = "\"service\" | \"agent\""))]
     pub executor: Executor,
     pub risk: Risk,
     pub needs_reboot: bool,
