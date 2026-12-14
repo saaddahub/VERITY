@@ -8,6 +8,8 @@ import {
   type SessionRow,
   type SessionStatus,
   type SystemInfo,
+  updates,
+  type Update,
 } from "./api.ts";
 import { Icon, Logo, type IconName } from "./ui.tsx";
 import { Checkup } from "./screens/Checkup.tsx";
@@ -96,6 +98,10 @@ export function App() {
       p.name === "sessions" && p.id !== undefined ? `sessions/${p.id}` : p.name;
   };
   const [service, setService] = useState<ServiceState | null>(null);
+  const [update, setUpdate] = useState<Update | null>(null);
+  useEffect(() => {
+    if (updates.auto()) updates.check().then(setUpdate, () => {});
+  }, []);
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [games, setGames] = useState<Game[] | null>(null);
@@ -250,6 +256,7 @@ export function App() {
         line={line}
         session={session}
         live={live}
+        update={update}
         refreshSession={() => void pollSession()}
       />
       <main className="work">
@@ -295,12 +302,14 @@ function StatusBar({
   line,
   session,
   live,
+  update,
   refreshSession,
 }: {
   service: ServiceState | null;
   line: { dot: string; label: string } | null;
   session: SessionStatus | null;
   live: Live | null;
+  update: Update | null;
   refreshSession: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -355,6 +364,12 @@ function StatusBar({
         <span className="kbd">Ctrl Alt Shift V</span>
       </button>
       <span className="grow" />
+      {update && (
+        <a className="chip" href="#settings">
+          <span className="dot ok" />
+          Verity {update.version} is ready to install
+        </a>
+      )}
       <span className="chip" role="status">
         <span className={`dot ${line?.dot ?? ""}`} />
         {line?.label ?? "Checking service…"}
