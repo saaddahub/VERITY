@@ -2,6 +2,16 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-14 — Update check, opt-in
+
+The owner approved an exception to the offline rule (`09-safety.md` §3): the
+app can check GitHub Releases for a newer signed release through
+`tauri-plugin-updater`. It is off by default; it runs only when the user clicks
+Check now in Settings or turns on the check at start. The service never goes
+online. The downloaded installer is verified against the minisign public key in
+`tauri.conf.json` before it runs. `release_checks.rs` does not see the plugin's
+HTTP code, so the firewall-log check in the safety checklist covers it.
+
 ## 2026-12-12 — M8 finished and M9 Release: what was built
 
 - **`power.session_scheme`** (owner: "anything that lets the user have extra

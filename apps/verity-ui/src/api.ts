@@ -634,6 +634,23 @@ export interface SettingsFile {
   profile: Profile;
   rules: Rule[];
 }
+/** A newer signed release of Verity. */
+export interface Update {
+  version: string;
+  notes: string | null;
+}
+const AUTO_UPDATE = "verity.autoUpdate";
+/** Updates come from GitHub Releases, checked by the app only and only when
+ * the user asks or has turned on the check at start (docs/09-safety.md, 3). */
+export const updates = {
+  check: (): Promise<Update | null> =>
+    inTauri ? invoke<Update | null>("update_check") : Promise.resolve(null),
+  /** Closes Verity and runs the signed installer. */
+  install: () => invoke<void>("update_install"),
+  auto: () => localStorage.getItem(AUTO_UPDATE) === "1",
+  setAuto: (on: boolean) => localStorage.setItem(AUTO_UPDATE, on ? "1" : "0"),
+};
+
 export const settings = {
   startup: () => invoke<boolean>("startup_get"),
   setStartup: (on: boolean) => invoke<boolean>("startup_set", { on }),

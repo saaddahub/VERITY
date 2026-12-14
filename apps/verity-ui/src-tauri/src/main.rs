@@ -559,6 +559,7 @@ fn main() {
     report_foreground();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(storage::Storage::default())
         .setup(|app| {
             tray(app)?;
@@ -579,6 +580,8 @@ fn main() {
             settings::startup_set,
             settings::settings_export,
             settings::settings_read,
+            settings::update_check,
+            settings::update_install,
             changes::changes_catalog,
             changes::changes_list,
             changes::changes_startup_items,
