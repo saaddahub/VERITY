@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { api, changes, processes, settings, type Profile } from "../api.ts";
+import {
+  api,
+  changes,
+  processes,
+  settings,
+  updates,
+  type Profile,
+  type Update,
+} from "../api.ts";
 import type { Data } from "../App.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
@@ -44,6 +52,8 @@ export function Settings({ data }: { data: Data }) {
   const setError = (text: string, at: Where = "game") =>
     setSaid({ at, text, error: true });
   const [newExe, setNewExe] = useState("");
+  const [autoUpdate, setAutoUpdate] = useState(updates.auto);
+  const [update, setUpdate] = useState<Update | null>(null);
 
   useEffect(() => {
     settings.startup().then(setStartup, () => setStartup(null));
@@ -324,6 +334,54 @@ export function Settings({ data }: { data: Data }) {
                     )
                   }
                 />
+              )}
+            </div>
+          </div>
+          <div className="chg-row">
+            <div>
+              <div className="chg-name" id="st-update">
+                Check for updates when Verity starts
+              </div>
+              <div className="chg-what">
+                Off by default. When on, or when you click Check now, Verity
+                asks GitHub for a newer signed release. Nothing about this PC is
+                sent.
+              </div>
+            </div>
+            <div className="chg-act">
+              <Switch
+                id="st-update"
+                on={autoUpdate}
+                disabled={busy}
+                onChange={(on) => {
+                  updates.setAuto(on);
+                  setAutoUpdate(on);
+                }}
+              />
+              {update ? (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => run("app", () => updates.install())}
+                >
+                  Install {update.version}
+                </button>
+              ) : (
+                <button
+                  className="btn"
+                  disabled={busy}
+                  onClick={() =>
+                    run("app", async () => {
+                      const u = await updates.check();
+                      setUpdate(u);
+                      return u
+                        ? `Verity ${u.version} is available.`
+                        : "Verity is up to date.";
+                    })
+                  }
+                >
+                  Check now
+                </button>
               )}
             </div>
           </div>
