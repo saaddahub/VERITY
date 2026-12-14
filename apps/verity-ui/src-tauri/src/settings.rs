@@ -16,6 +16,40 @@ const FILE_VERSION: u64 = 1;
 /// A settings file is a profile plus rules; anything bigger is not one.
 const MAX_FILE: u64 = 256 * 1024;
 
+/// A newer signed release, if there is one. Runs only when the user asks or
+/// has opted in; only the app goes online, never the service
+/// (docs/09-safety.md, section 3).
+#[tauri::command]
+pub async fn update_check(app: tauri::AppHandle) -> Res<Option<Value>> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(update.map(|u| json!({ "version": u.version, "notes": u.body })))
+}
+
+/// Downloads the update, checks its signature against the key built into
+/// this version, then runs the installer, which closes Verity, upgrades the
+/// service and keeps every setting and change.
+#[tauri::command]
+pub async fn update_install(app: tauri::AppHandle) -> Res<()> {
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("Verity is already up to date")?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn startup_get() -> Res<bool> {
     Ok(WinActionSys
