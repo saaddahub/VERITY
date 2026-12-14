@@ -66,7 +66,9 @@ Verity never, under any setting:
 - Changes power settings for battery (DC) operation
 - Sets any process to realtime priority
 - Changes paging file configuration
-- Makes network connections. Verity v1 is fully offline: no update checks, no telemetry upload. One exception: during a network test the user starts, ICMP echo to the default gateway only (`13-network.md`; approved by the owner, 2026-11-23).
+- Makes network connections. Verity v1 is offline: no telemetry upload, nothing about the PC sent anywhere. Two exceptions:
+  - during a network test the user starts, ICMP echo to the default gateway only (`13-network.md`; approved by the owner, 2026-11-23);
+  - the update check, off by default: the app (never the service) asks GitHub Releases for a newer signed release only when the user clicks Check now or has turned on the check at start in Settings. The installer it downloads is verified against the public key built into the app before it runs (approved by the owner, 2026-12-14).
 - Installs a network filter or any kernel component to shape traffic; network control uses only Windows' own QoS policies and firewall (`13-network.md`)
 
 ## 4. Snake-oil blacklist
@@ -128,7 +130,7 @@ Every confirmation shows: what changes, why, the downside, and how to undo.
 - [ ] Uninstall leaves no applied actions, no trace sessions, no service
 - [ ] Standard-user client cannot trigger a machine-wide change
 - [ ] IPC fuzzing ran without a crash
-- [ ] No outbound network connection from any Verity process (verified with a firewall log)
+- [ ] No outbound network connection from any Verity process with the update check off (verified with a firewall log); with it on, only the GitHub Releases request
 - [ ] Strict passive mode verified with a handle-audit: no handle to the game process is opened
 - [ ] Blacklist grep: none of the excluded registry values or commands appear in the codebase
 - [ ] Binaries are code-signed
