@@ -8,7 +8,7 @@ is next. Then follow `CLAUDE.md` (or `AGENTS.md` for Codex). Details live in
 **Keep it current:** at the end of every session, update "Last session",
 "Done" and "Next" below, then commit it with the work.
 
-Last updated: 2026-12-12
+Last updated: 2026-12-14
 
 ## What Verity is
 
@@ -27,6 +27,9 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
   simply and avoid jargon.
 - Figma is on the Starter plan: the MCP call limit runs out after a few calls.
 - Test only on the owner's laptop until M9. No games with kernel anti-cheat.
+- **One branch per feature** (2026-12-14): start each feature on a new branch
+  from the latest `origin/main` and merge it through its own PR. Don't reuse
+  `m4-m5-session-story` or commit to main.
 
 ## Done
 
@@ -146,6 +149,9 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 
 ## Next (in order)
 
+00. **Owner, on GitHub:** merge PR #5 (M6 to M9 into main). Then open the PR
+    for `feat/auto-update` (opt-in update check). Publish a first signed
+    release with `latest.json` so the updater has something to find.
 0. **Owner, for the release:** a code-signing certificate (then set
    `VERITY_SIGN_THUMBPRINT` and run `tools\release.ps1`); run
    `tools\m9-admin.ps1` elevated after the scripts below; install on a fresh
@@ -169,8 +175,9 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
    fresh screenshots of every screen into `.impeccable/review/`, run the
    finish reviewer, then write `DESIGN.md` with the impeccable documenter.
 5. **Record the "not fully offline" decision** (owner, 2026-11-16) in
-   `docs/09-safety.md`, `docs/01-vision.md`, `PRODUCT.md` (it still says "Fully
-   offline") and `docs/notes/decisions.md`.
+   `docs/01-vision.md` and `PRODUCT.md` (it still says "Fully offline").
+   `docs/09-safety.md` and `decisions.md` now list the gateway ping and the
+   opt-in update check (2026-12-14).
 6. **FreeLLMAPI fallback for Claude Code.** Waiting on the owner to install the
    FreeLLMAPI router and add free provider keys.
 7. **Verity chat assistant** in the app, powered by FreeLLMAPI (owner request).
@@ -189,13 +196,13 @@ Spec: `docs/01-vision.md` to `docs/11-roadmap.md`. Who it is for: `PRODUCT.md`.
 - UI preview in a browser with sample data: `npm --prefix apps/verity-ui run dev`, open `http://localhost:1420`.
 - PresentMon is not in git: see `tools/presentmon/README.md`.
 
-## Last session (2026-12-12)
+## Last session (2026-12-14)
 
-Owner asked to complete the remaining milestones today. Built: M8 Depth
-(Doctor D030–D034, strict passive from modules, `sched.game_priority`,
-handle audit, pooling and "verified fixed", the session power plan, GPU
-scheduling and the long-form Lab across restarts) and M9 Release (installer
-and uninstaller with undo-everything, signing hook, notices, user guide,
-safety checklist automation). The installer builds here. Still open: the
-elevated scripts and VM tests (Next, items 0 and 1) and a signing
-certificate. Branch `m4-m5-session-story`, pushed to GitHub.
+Moved to a branch-per-feature workflow. All of M4 to M13 had gone through
+one branch, `m4-m5-session-story`. Opened PR #5 to merge its last 33 commits
+(M6 finish, M7, M8, M9) into main. The auto-updater moved to
+`feat/auto-update` (pushed, no PR yet): `tauri-plugin-updater`, off by
+default, check and install in Settings, a status-bar chip when an update is
+ready. The owner approved it as a second exception to the offline rule in
+`docs/09-safety.md` §3. fmt, clippy, tests, tsc and the UI tests pass. Not
+tried in the running app yet.
