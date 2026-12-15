@@ -38,10 +38,48 @@ if ($thumb) {
     Write-Warning 'VERITY_SIGN_THUMBPRINT is not set: this build is unsigned. Windows SmartScreen will warn on install.'
 }
 
+# Update signature (free, separate from code signing): with the updater key set,
+# Tauri writes a .sig beside the installer and latest.json is made below.
+# $env:TAURI_SIGNING_PRIVATE_KEY = path or contents of the key; add
+# $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD if the key has one.
+$updater = [bool]$env:TAURI_SIGNING_PRIVATE_KEY
+if ($updater) {
+    $cfg = if ($extra) { $extra[1] | ConvertFrom-Json } else { [pscustomobject]@{ bundle = [pscustomobject]@{} } }
+    $cfg.bundle | Add-Member createUpdaterArtifacts $true
+    $extra = @('--config', ($cfg | ConvertTo-Json -Depth 5 -Compress))
+} else {
+    Write-Warning 'TAURI_SIGNING_PRIVATE_KEY is not set: no update signature, so installed copies cannot update to this build.'
+}
+
 Push-Location (Join-Path $root 'apps\verity-ui')
 try {
     npm ci
+    if ($extra) {
+        # Windows PowerShell strips the quotes from JSON passed to npx, so hand Tauri a file.
+        $cfgFile = Join-Path $env:TEMP 'verity-release.conf.json'
+        [IO.File]::WriteAllText($cfgFile, $extra[1], (New-Object Text.UTF8Encoding $false))
+        $extra = @('--config', $cfgFile)
+    }
     npx tauri build @extra
     if ($LASTEXITCODE) { throw 'tauri build failed' }
 } finally { Pop-Location }
-Get-ChildItem (Join-Path $root 'target\release\bundle\nsis\*.exe') | ForEach-Object { Write-Host "installer: $($_.FullName)" }
+$nsis = Join-Path $root 'target\release\bundle\nsis'
+$version = (Get-Content (Join-Path $root 'apps\verity-ui\src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+$setup = Get-Item (Join-Path $nsis "Verity_${version}_x64-setup.exe")
+Write-Host "installer: $($setup.FullName)"
+if ($updater) {
+    # The app's updater endpoint is releases/latest/download/latest.json, so the
+    # release must be tagged v<version> and carry both files.
+    @{
+        version   = $version
+        pub_date  = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        platforms = @{ 'windows-x86_64' = @{
+            signature = (Get-Content "$($setup.FullName).sig" -Raw).Trim()
+            url       = "https://github.com/saaddahub/VERITY/releases/download/v$version/$($setup.Name)"
+        } }
+    } | ConvertTo-Json -Depth 5 | ForEach-Object {
+        # No byte-order mark: the updater's JSON parser rejects one.
+        [IO.File]::WriteAllText((Join-Path $nsis 'latest.json'), $_, (New-Object Text.UTF8Encoding $false))
+    }
+    Write-Host "update manifest: $(Join-Path $nsis 'latest.json')"
+}
