@@ -2,6 +2,27 @@
 
 Changes from the spec and why. Newest first.
 
+## 2026-12-15 — Pauses and background time leave the numbers
+
+Found testing the installed app: a VALORANT session reported "the worst frame
+took 209183 ms". The game drew nothing for 3.5 minutes (minimised or in the
+background), and that one "frame" counted as a stutter, set the slowest-frame
+figure and drew a plateau and a long diagonal on the chart.
+
+- `03-telemetry.md` already said background periods and capture gaps leave
+  every metric; Frame Story did that, the summary did not. Now
+  `metrics::counted_frames` drops frames that touch a gap or a background
+  period, for the summary and the recount alike.
+- Background periods exist only when the desktop app reported focus. The
+  session above has none, so a second rule: a frame over 5 s
+  (`Thresholds::pause_ms`) is a pause, not a stutter. It is left out of FPS,
+  lows and stutters and reported as `paused_s` ("paused 3.5 min, left out" on
+  the session). A freeze under 5 s in front of the player still counts.
+- Stored sessions are recounted once at service start (settings key
+  `stats_rules` = 2), oldest first, refreshing each story cache for pooling.
+- The chart takes time from QPC instead of summing frame times, and breaks the
+  line at a pause or gap.
+
 ## 2026-12-14 — Update check, opt-in
 
 The owner approved an exception to the offline rule (`09-safety.md` §3): the
