@@ -387,7 +387,10 @@ mod tests {
         changed.stats.paused_s = 209.0;
         store.set_summary(id, &changed).unwrap();
         assert_eq!(store.get(id).unwrap().summary, changed);
-        assert!(matches!(store.set_summary(id + 1, &changed), Err(StoreError::NotFound(_))));
+        assert!(matches!(
+            store.set_summary(id + 1, &changed),
+            Err(StoreError::NotFound(_))
+        ));
     }
 
     #[test]

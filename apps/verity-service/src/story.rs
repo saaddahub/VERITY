@@ -116,7 +116,13 @@ fn recount(store: &mut Store, id: i64) -> Result<(), StoreError> {
         warmup_s: row.summary.warmup_excluded_s,
         ..Thresholds::default()
     };
-    let counted = counted_frames(&frames, b.started_qpc, b.qpc_freq, &excluded(&store.events(id)?), &t);
+    let counted = counted_frames(
+        &frames,
+        b.started_qpc,
+        b.qpc_freq,
+        &excluded(&store.events(id)?),
+        &t,
+    );
     row.summary.stats = summarize(&counted, b.qpc_freq, &t);
     store.set_summary(id, &row.summary)?;
     // Refreshes this session's cached story for the pools.

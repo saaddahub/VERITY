@@ -161,7 +161,12 @@ pub fn counted_frames(
     after_warmup(frames, capture_start_qpc, qpc_freq, t)
         .iter()
         .filter(|f| {
-            let end = f.qpc + if f.frame_time_ms.is_finite() { ticks(f.frame_time_ms) } else { 0 };
+            let end = f.qpc
+                + if f.frame_time_ms.is_finite() {
+                    ticks(f.frame_time_ms)
+                } else {
+                    0
+                };
             !excluded.iter().any(|&(s, e)| f.qpc < e && end > s)
         })
         .copied()
@@ -235,8 +240,16 @@ pub fn group_hitches(hitches: &[Hitch], qpc_freq: u64, t: &Thresholds) -> Vec<Hi
 /// All frame metrics for a slice of frames (warm-up already removed).
 /// Pauses are left out and reported as `paused_s`.
 pub fn summarize(frames: &[Frame], qpc_freq: u64, t: &Thresholds) -> FrameStats {
-    let finite = frames.iter().map(|f| f.frame_time_ms).filter(|x| x.is_finite());
-    let paused_s = finite.clone().filter(|&x| x > t.pause_ms).map(f64::from).sum::<f64>() / 1000.0;
+    let finite = frames
+        .iter()
+        .map(|f| f.frame_time_ms)
+        .filter(|x| x.is_finite());
+    let paused_s = finite
+        .clone()
+        .filter(|&x| x > t.pause_ms)
+        .map(f64::from)
+        .sum::<f64>()
+        / 1000.0;
     let mut times: Vec<f32> = finite.filter(|&x| x <= t.pause_ms).collect();
     let frame_count = times.len() as u64;
     let duration_s = times.iter().map(|&x| x as f64).sum::<f64>() / 1000.0;
@@ -415,14 +428,19 @@ mod tests {
 
     #[test]
     fn excluded_time_is_dropped_with_the_frames_that_touch_it() {
-        let t = Thresholds { warmup_s: 0.0, ..Thresholds::default() };
+        let t = Thresholds {
+            warmup_s: 0.0,
+            ..Thresholds::default()
+        };
         let frames = run(&vec![100.0; 100]); // one frame per second of ticks / 10
-        // Game in the background from 1.95 s to 3.05 s: frames starting at
-        // 2.0..3.0 s are inside, and the one from 1.9 s ends inside it.
+                                             // Game in the background from 1.95 s to 3.05 s: frames starting at
+                                             // 2.0..3.0 s are inside, and the one from 1.9 s ends inside it.
         let start = 19 * FREQ / 10 + FREQ / 20;
         let kept = counted_frames(&frames, 0, FREQ, &[(start, 3 * FREQ + FREQ / 20)], &t);
         assert_eq!(kept.len(), 100 - 12);
-        assert!(kept.iter().all(|f| f.qpc < 19 * FREQ / 10 || f.qpc > 3 * FREQ));
+        assert!(kept
+            .iter()
+            .all(|f| f.qpc < 19 * FREQ / 10 || f.qpc > 3 * FREQ));
         // Nothing excluded: only the warm-up applies.
         assert_eq!(counted_frames(&frames, 0, FREQ, &[], &t).len(), 100);
     }
