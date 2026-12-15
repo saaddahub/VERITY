@@ -97,7 +97,11 @@ pub fn own_identity() -> Result<(u32, u64), OsError> {
 pub fn wait_exit(pid: u32, created_at: u64, timeout_ms: u32) -> Result<(), OsError> {
     // SAFETY: plain call; a failure means the process is gone (or not ours to wait on).
     let Ok(h) = (unsafe {
-        OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            false,
+            pid,
+        )
     }) else {
         return Ok(());
     };
@@ -150,7 +154,10 @@ mod tests {
         // This very process never exits during the test: a timeout.
         assert!(wait_exit(pid, created, 50).is_err());
         // An exited child: returns at once.
-        let mut child = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        let mut child = std::process::Command::new("cmd")
+            .args(["/c", "exit"])
+            .spawn()
+            .unwrap();
         let child_pid = child.id();
         child.wait().unwrap();
         wait_exit(child_pid, 0, 10_000).unwrap();
