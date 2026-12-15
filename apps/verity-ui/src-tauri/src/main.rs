@@ -560,7 +560,9 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch hands over at once: it opens this
         // copy's window and exits before building anything of its own.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show(app)
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(storage::Storage::default())
