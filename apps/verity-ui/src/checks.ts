@@ -22,9 +22,16 @@ const fps = (v: number) => v.toFixed(1);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 export const appName = (exe: string) => exe.replace(/\.exe$/i, "");
 
-export function verdict(s: SessionRow): Verdict {
+/** A session's name: its library game ("VALORANT"), else the exe without
+ *  ".exe" ("VALORANT-Win64-Shipping" for a game no longer in the library). */
+export function sessionName(exe: string, games: { name: string; exe_path: string }[] | null): string {
+  const base = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
+  return games?.find((g) => base(g.exe_path) === base(exe))?.name ?? appName(exe);
+}
+
+export function verdict(s: SessionRow, games: { name: string; exe_path: string }[] | null = null): Verdict {
   const { stats, exe, capture_s, warmup_excluded_s } = s.summary;
-  const name = appName(exe);
+  const name = sessionName(exe, games);
   if (stats.frame_count === 0) {
     return {
       mark: "none",

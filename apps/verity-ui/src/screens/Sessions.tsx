@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, type DoctorReport, type Session, type SessionRow, type StoryData, type SystemInfo, type Trace as TraceData } from "../api.ts";
 import type { Data, Page } from "../App.tsx";
-import { appName, checks, verdict } from "../checks.ts";
+import { checks, sessionName, verdict } from "../checks.ts";
 import { CheckList, FrameThumb, GameArt, gameFor, Icon, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Headline } from "./Headline.tsx";
@@ -47,7 +47,8 @@ export function Sessions({ data, selected, go }: { data: Data; selected?: number
     <div className="sessions">
       <div className="panel slist" role="list" aria-label="Recordings">
         {data.sessions.map((s) => {
-          const v = verdict(s);
+          const v = verdict(s, data.games);
+          const name = sessionName(s.summary.exe, data.games);
           return (
             <button
               key={s.id}
@@ -57,11 +58,11 @@ export function Sessions({ data, selected, go }: { data: Data; selected?: number
               onClick={() => go({ name: "sessions", id: s.id })}
             >
               <span className="thumb" aria-hidden="true">
-                <GameArt game={gameFor(s.summary.exe, data.games)} name={appName(s.summary.exe)} kind="hero" fallback={<FrameThumb id={s.id} chunks={s.frame_chunks} />} />
+                <GameArt game={gameFor(s.summary.exe, data.games)} name={name} kind="hero" fallback={<FrameThumb id={s.id} chunks={s.frame_chunks} />} />
               </span>
               <span>
                 <span className="name">
-                  <span className={`dot ${v.mark}`} aria-hidden="true" /> {appName(s.summary.exe)}
+                  <span className={`dot ${v.mark}`} aria-hidden="true" /> {name}
                 </span>
                 <span className="when" style={{ display: "block" }}>
                   #{s.id} · {when(s.started_utc)}
@@ -142,9 +143,9 @@ function Detail({ session, data, go }: { session: SessionRow; data: Data; go: (p
   return (
     <div className="session-detail">
       <section className="hero short" aria-labelledby="sv">
-        <GameArt game={gameFor(s.exe, data.games)} name={appName(s.exe)} kind="hero" />
+        <GameArt game={gameFor(s.exe, data.games)} name={sessionName(s.exe, data.games)} kind="hero" />
         <div className="hero-copy">
-          <Headline id="sv" v={verdict(session)} />
+          <Headline id="sv" v={verdict(session, data.games)} />
           {st.frame_count > 0 && (
             <div className="hero-stats">
               <div>
