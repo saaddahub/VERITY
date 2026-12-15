@@ -248,6 +248,11 @@ export function Processes({ data }: { data: Data }) {
   );
 }
 
+/** 1-based position of a core: Windows' core ids skip numbers (0, 2, 4 on a CPU with two threads per core). */
+function coreNumber(topo: Topology, core: number): number {
+  return [...new Set(topo.cpus.map((c) => c.core))].indexOf(core) + 1;
+}
+
 /** What the CPU looks like, in one line plus one tile per thread. */
 function CpuSummary({ topo }: { topo: Topology }) {
   const cores = [...new Set(topo.cpus.map((c) => c.core))];
@@ -266,13 +271,13 @@ function CpuSummary({ topo }: { topo: Topology }) {
           {topo.presets.length > 0 && ` Presets that fit it: ${topo.presets.map((p) => p.name).join(", ")}.`}
         </p>
         <ul className="core-map" aria-label="Cores and their threads">
-          {cores.map((core) => {
+          {cores.map((core, n) => {
             const threads = topo.cpus.filter((c) => c.core === core);
             const e = hybrid && threads[0].efficiency_class < top;
             return (
               <li key={core} className={`core${e ? " eff" : ""}`}>
                 <span className="core-label">
-                  Core {core + 1}
+                  Core {n + 1}
                   {hybrid && <span className="sr">{e ? ", efficiency" : ", performance"}</span>}
                 </span>
                 <span className="core-threads" aria-hidden="true">
@@ -398,7 +403,7 @@ function RuleEditor(props: {
                   <label key={c.set_id} className="thread-opt">
                     <input type="checkbox" checked={chosen.includes(c.set_id)} onChange={() => toggleThread(c.set_id)} />
                     <span>
-                      Core {c.core + 1}
+                      Core {coreNumber(topo, c.core)}
                       <span className="hint"> · thread {i + 1}</span>
                     </span>
                   </label>
