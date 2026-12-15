@@ -3,11 +3,11 @@
 ; CLI runs; this file only calls it.
 
 !macro NSIS_HOOK_PREINSTALL
-  ; An upgrade: stop the running service so its files can be replaced.
-  ${If} ${FileExists} "$INSTDIR\verity.exe"
-    nsExec::ExecToLog '"$INSTDIR\verity.exe" service stop'
-    Pop $0
-  ${EndIf}
+  ; Stop a running Verity service so its files can be replaced. By name, not
+  ; through verity.exe: a developer install has the service but no verity.exe.
+  ; `net stop` waits until it has stopped; it fails harmlessly when there is none.
+  nsExec::ExecToLog '"$SYSDIR\net.exe" stop Verity'
+  Pop $0
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
