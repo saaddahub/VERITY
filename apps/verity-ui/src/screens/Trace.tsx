@@ -46,28 +46,32 @@ export function Trace({
     // Elapsed time per frame and the per-column min/max are computed once
     // (and again only on a width change), so animation and resize redraws
     // cost the column count, not the frame count (1.5M frames in 3 hours).
+    // Time comes from the clock, not from adding frame times, so a pause or a
+    // capture gap keeps its real width.
     const n = data.ms.length;
     const t: number[] = new Array(n);
-    let acc = 0;
-    for (let i = 0; i < n; i++) {
-      t[i] = acc;
-      acc += data.ms[i] ?? 0;
-    }
-    const total = acc || 1;
+    for (let i = 0; i < n; i++) t[i] = ((data.qpc[i] - data.qpc[0]) / freq) * 1000;
+    const total = (n ? t[n - 1] + (data.ms[n - 1] ?? 0) : 0) || 1;
     let colsFor = -1;
     let lo = new Float32Array(0);
     let hi = new Float32Array(0);
+    // A column where the line stops: a pause or a gap starts there.
+    let brk = new Uint8Array(0);
     const columns = (plotW: number) => {
       const w = Math.max(1, Math.floor(plotW));
       if (w === colsFor) return;
       colsFor = w;
       lo = new Float32Array(w).fill(Infinity);
       hi = new Float32Array(w).fill(-Infinity);
+      brk = new Uint8Array(w);
       for (let i = 0; i < n; i++) {
         const m = data.ms[i];
-        if (m === null) continue;
         const c = Math.floor((t[i] / total) * plotW);
         if (c >= w) break;
+        if (m === null) {
+          brk[c] = 1;
+          continue;
+        }
         if (m < lo[c]) lo[c] = m;
         if (m > hi[c]) hi[c] = m;
       }
@@ -117,6 +121,7 @@ export function Trace({
       g.beginPath();
       let started = false;
       for (let c = 0; c < cols; c++) {
+        if (brk[c]) started = false;
         if (hi[c] === -Infinity) continue;
         const px = left + c + 0.5;
         if (!started) {

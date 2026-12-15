@@ -10,6 +10,9 @@ import { StoryPanel, kindLabel } from "./Story.tsx";
 import { Findings } from "./Findings.tsx";
 
 /** Lanes for the trace: reported causes first, then the busiest other kinds. */
+/** 209 → "3.5 min", 12 → "12 s". */
+const pausedText = (s: number) => (s >= 60 ? `${(s / 60).toFixed(1)} min` : `${Math.round(s)} s`);
+
 function lanesFrom(story: StoryData | null): Lane[] {
   if (!story) return [];
   const causeKinds = new Set(story.story.causes.map((c) => c.kind));
@@ -187,6 +190,11 @@ function Detail({ session, data, go }: { session: SessionRow; data: Data; go: (p
             <span className="pill">{when(session.started_utc)}</span>
             <span className="pill">{s.capture_s.toFixed(1)} s recorded</span>
             <span className="pill">first {s.warmup_excluded_s.toFixed(0)} s left out</span>
+            {(s.stats.paused_s ?? 0) >= 1 && (
+              <span className="pill" title="The game showed nothing new, usually because it was minimised or in the background. Left out of every number.">
+                paused {pausedText(s.stats.paused_s ?? 0)}, left out
+              </span>
+            )}
           </div>
         </div>
       </section>
