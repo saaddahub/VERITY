@@ -122,6 +122,8 @@ img { display: block; }
   z-index: 20;
 }
 .nav:hover .tip, .nav:focus-visible .tip { opacity: 1; transform: translate(0, -50%); }
+/* The current page needs no label; it would sit over that page's heading after a click. */
+.nav[aria-current="page"] .tip { display: none; }
 .rail .svc-dot { margin-top: auto; width: 40px; height: 40px; display: grid; place-items: center; }
 
 .topbar {
