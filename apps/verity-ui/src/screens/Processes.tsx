@@ -11,6 +11,7 @@ import {
 import type { Data } from "../App.tsx";
 import { blank, memoryName, priorityName, ruleSummary } from "../processes.ts";
 import { ServiceGate } from "./ServiceGate.tsx";
+import { AdminRestart } from "../ui.tsx";
 
 /** How often the running-apps list refreshes while the screen is visible. */
 const LIVE_MS = 2000;
@@ -104,6 +105,7 @@ export function Processes({ data }: { data: Data }) {
           {message.text}
         </p>
       )}
+      <AdminRestart error={message?.error ? message.text : null} />
 
       {edit && (
         <RuleEditor
@@ -472,6 +474,7 @@ function RuleEditor(props: {
             {error}
           </p>
         )}
+        <AdminRestart error={error} />
         <div className="actions">
           <button className="btn primary" type="submit" disabled={props.busy !== null}>
             {props.busy === "save" ? "Saving…" : "Save rule"}

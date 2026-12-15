@@ -98,6 +98,39 @@ export type IconName =
   | "undo"
   | "close";
 
+/** The service refuses machine-wide changes from a client that is not elevated
+ *  (docs/09-safety.md, 5), and says so in these words. */
+export const needsAdmin = (error: string | null | undefined): boolean =>
+  !!error && error.includes("needs Verity run as administrator");
+
+/** Under an error that needs administrator rights: one button that opens
+ *  Verity again with them, through the Windows prompt. */
+export function AdminRestart({ error }: { error: string | null | undefined }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  if (!needsAdmin(error)) return null;
+  const restart = () => {
+    setBusy(true);
+    setFailed(null);
+    api.restartElevated().catch((e) => {
+      setBusy(false);
+      setFailed(String(e).replace(/^Error: /, ""));
+    });
+  };
+  return (
+    <div className="admin-restart">
+      <button className="btn" onClick={restart} disabled={busy}>
+        {busy ? "Waiting for Windows…" : "Restart as administrator"}
+      </button>
+      {failed && (
+        <p className="error-text" role="status">
+          {failed}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Icon({ name }: { name: IconName }) {
   const p = {
     home: "M3.5 9.5 10 4l6.5 5.5M5.5 8v7.5a1 1 0 0 0 1 1h2.5v-4.5h2v4.5h2.5a1 1 0 0 0 1-1V8",
