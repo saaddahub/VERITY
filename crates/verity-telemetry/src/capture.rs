@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, ChildStdout, Command};
 use tokio::time::Instant;
-use verity_core::metrics::{after_warmup, summarize, Frame, Thresholds};
+use verity_core::metrics::{counted_frames, summarize, Frame, Thresholds};
 use verity_core::telemetry::{
     gpu_for_pid, parse_gpu_engine, CaptureGap, CounterApi, ProcessApi, ProcessEntry,
     SessionSummary, SystemSample, LIGHT_OVERHEAD_BUDGET_PCT,
@@ -280,7 +280,9 @@ pub fn series(cap: &Capture, pid: u32) -> Vec<(&'static str, Vec<(u64, f32)>)> {
     ]
 }
 
-/// Builds the stored summary from a finished capture.
+/// Builds the stored summary from a finished capture. `background` holds the
+/// `[start, end)` periods the game was not in front; they and the capture
+/// gaps are left out of the frame numbers.
 pub fn summarize_capture(
     cap: &Capture,
     target: &ProcessEntry,
@@ -288,9 +290,16 @@ pub fn summarize_capture(
     qpc_freq: u64,
     logical_cpus: usize,
     thresholds: &Thresholds,
+    background: &[(u64, u64)],
 ) -> SessionSummary {
     let capture_s = cap.end_qpc.saturating_sub(cap.start_qpc) as f64 / qpc_freq as f64;
-    let counted = after_warmup(&cap.frames, cap.start_qpc, qpc_freq, thresholds);
+    let mut excluded: Vec<(u64, u64)> = cap
+        .gaps
+        .iter()
+        .map(|g| (g.qpc, g.qpc + g.duration_ticks))
+        .collect();
+    excluded.extend_from_slice(background);
+    let counted = counted_frames(&cap.frames, cap.start_qpc, qpc_freq, &excluded, thresholds);
     let cpu_s = cap.cpu_100ns as f64 / 1e7;
     SessionSummary {
         exe: target.name.clone(),
@@ -299,7 +308,7 @@ pub fn summarize_capture(
         capture_s,
         warmup_excluded_s: thresholds.warmup_s.min(capture_s),
         total_frames: cap.frames.len() as u64,
-        stats: summarize(counted, qpc_freq, thresholds),
+        stats: summarize(&counted, qpc_freq, thresholds),
         gpu_adapter: gpu_for_pid(&cap.samples, target.pid, gpus).map(|g| g.name.clone()),
         capture_gaps: cap.gaps.clone(),
         unparsed_rows: cap.unparsed_rows,
@@ -374,7 +383,7 @@ mod tests {
             dedicated_vram_bytes: 0,
             luids: vec![0xBEEF],
         }];
-        let s = summarize_capture(&cap, &target, &gpus, FREQ, 4, &Thresholds::default());
+        let s = summarize_capture(&cap, &target, &gpus, FREQ, 4, &Thresholds::default(), &[]);
         assert_eq!(s.total_frames, 1000);
         assert_eq!(s.stats.frame_count, 500, "first 5 s excluded");
         assert!((s.stats.avg_fps - 100.0).abs() < 0.01);

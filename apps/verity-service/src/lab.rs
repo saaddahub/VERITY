@@ -442,6 +442,7 @@ impl Lab {
             freq,
             info.cpu.logical.len(),
             &thresholds,
+            &[],
         );
         let session_id = if cap.frames.is_empty() {
             None

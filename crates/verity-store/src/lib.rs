@@ -208,6 +208,19 @@ impl Store {
             .ok_or_else(|| StoreError::NotFound(format!("session {id}")))
     }
 
+    /// Replaces a session's stored summary, for a recount under new rules.
+    pub fn set_summary(&mut self, id: i64, summary: &SessionSummary) -> Result<(), StoreError> {
+        let json = serde_json::to_string(summary).map_err(|e| StoreError::Codec(e.to_string()))?;
+        let n = self.conn.execute(
+            "UPDATE sessions SET summary_json = ?2 WHERE id = ?1",
+            params![id, json],
+        )?;
+        if n == 0 {
+            return Err(StoreError::NotFound(format!("session {id}")));
+        }
+        Ok(())
+    }
+
     /// One chunk (about ten seconds) of a session's frames.
     pub fn frames(&self, id: i64, seq: u32) -> Result<Vec<Frame>, StoreError> {
         let blob: Option<Vec<u8>> = self
@@ -369,6 +382,12 @@ mod tests {
             )
             .unwrap();
         assert_eq!(gap_rows, 1);
+
+        let mut changed = summary.clone();
+        changed.stats.paused_s = 209.0;
+        store.set_summary(id, &changed).unwrap();
+        assert_eq!(store.get(id).unwrap().summary, changed);
+        assert!(matches!(store.set_summary(id + 1, &changed), Err(StoreError::NotFound(_))));
     }
 
     #[test]

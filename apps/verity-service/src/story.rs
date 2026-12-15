@@ -1,9 +1,11 @@
 //! Frame Story for a stored session, computed on demand (`story.get`,
 //! `story.export`) and at session end.
 
-use verity_core::metrics::{Frame, Thresholds};
+use std::sync::Mutex;
+
+use verity_core::metrics::{counted_frames, summarize, Frame, Thresholds};
 use verity_core::telemetry::{SessionSummary, SysEvent};
-use verity_store::{SessionBounds, Store};
+use verity_store::{SessionBounds, Store, StoreError};
 use verity_story::analyze::CANDIDATE_KINDS;
 use verity_story::pool::{SessionStats, POOL_SESSIONS};
 use verity_story::{analyze, Input, Interval, Story};
@@ -23,13 +25,9 @@ pub fn for_session(store: &Store, id: i64) -> Result<StoryOut, verity_store::Sto
     let bounds = store.bounds(id)?;
     let frames = store.all_frames(id)?;
     let all = store.events(id)?;
-    let excluded: Vec<Interval> = all
-        .iter()
-        .filter(|e| e.kind == "capture_gap" || e.kind == "background")
-        .map(|e| Interval {
-            start: e.qpc,
-            end: e.qpc + e.duration_ticks,
-        })
+    let excluded: Vec<Interval> = excluded(&all)
+        .into_iter()
+        .map(|(start, end)| Interval { start, end })
         .collect();
     let caveats: Vec<String> = all
         .iter()
@@ -60,6 +58,69 @@ pub fn for_session(store: &Store, id: i64) -> Result<StoryOut, verity_store::Sto
         summary: row.summary,
         started_utc: row.started_utc,
     })
+}
+
+/// The `[start, end)` periods a session's game was not in front.
+pub fn background(events: &[SysEvent]) -> Vec<(u64, u64)> {
+    spans(events, "background")
+}
+
+/// Background periods and capture gaps: left out of every frame number.
+fn excluded(events: &[SysEvent]) -> Vec<(u64, u64)> {
+    let mut out = background(events);
+    out.extend(spans(events, "capture_gap"));
+    out
+}
+
+fn spans(events: &[SysEvent], kind: &str) -> Vec<(u64, u64)> {
+    events
+        .iter()
+        .filter(|e| e.kind == kind)
+        .map(|e| (e.qpc, e.qpc + e.duration_ticks))
+        .collect()
+}
+
+/// Settings key: the counting rules the stored summaries follow. "2" leaves
+/// pauses and background time out (2026-12-15, docs/notes/decisions.md).
+const STATS_RULES: (&str, &str) = ("stats_rules", "2");
+
+/// Recounts every stored session once after the counting rules change, so old
+/// sessions read like new ones. Oldest first, so each refreshed story pools
+/// against refreshed ones; the store is locked per session, not throughout.
+pub fn recount_all(store: &Mutex<Store>) {
+    let lock = || store.lock().unwrap_or_else(|e| e.into_inner());
+    if lock().setting(STATS_RULES.0).ok().flatten().as_deref() == Some(STATS_RULES.1) {
+        return;
+    }
+    let ids: Vec<i64> = match lock().list() {
+        Ok(rows) => rows.iter().rev().map(|r| r.id).collect(),
+        Err(e) => return tracing::warn!("recount: listing sessions failed: {e}"),
+    };
+    for &id in &ids {
+        if let Err(e) = recount(&mut lock(), id) {
+            tracing::warn!("recount: session {id}: {e}");
+        }
+    }
+    match lock().set_setting(STATS_RULES.0, STATS_RULES.1) {
+        Ok(()) => tracing::info!("recounted {} sessions", ids.len()),
+        Err(e) => tracing::warn!("recount: saving the rules version failed: {e}"),
+    }
+}
+
+fn recount(store: &mut Store, id: i64) -> Result<(), StoreError> {
+    let mut row = store.get(id)?;
+    let b = store.bounds(id)?;
+    let frames = store.all_frames(id)?;
+    // The session's own warm-up: a Lab run may use a longer one.
+    let t = Thresholds {
+        warmup_s: row.summary.warmup_excluded_s,
+        ..Thresholds::default()
+    };
+    let counted = counted_frames(&frames, b.started_qpc, b.qpc_freq, &excluded(&store.events(id)?), &t);
+    row.summary.stats = summarize(&counted, b.qpc_freq, &t);
+    store.set_summary(id, &row.summary)?;
+    // Refreshes this session's cached story for the pools.
+    for_session(store, id).map(drop)
 }
 
 /// Caches this session's pair counts, then adds what recent sessions show
