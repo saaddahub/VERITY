@@ -668,3 +668,12 @@ canvas.art.thumbtrace { background: var(--raised); width: 100%; height: 100%; }
 .session-detail { display: grid; gap: 22px; min-width: 0; }
 .hero-copy > p { margin: 0; }
 .nav-end { margin-top: auto; }
+
+/* "Restart as administrator" under an error that needs it. */
+.admin-restart {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0 16px;
+}

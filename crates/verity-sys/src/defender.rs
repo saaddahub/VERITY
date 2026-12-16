@@ -224,7 +224,22 @@ pub fn update_signatures() -> Result<u64, String> {
         return Err(NOT_ACTIVE.into());
     }
     w.call("MSFT_MpSignature", "MSFT_MpSignature", "Update", &[])
-        .map_err(|e| e.to_string())
+        .map_err(|e| update_error(&e.to_string()))
+}
+
+/// RPC_S_CALL_FAILED: Defender dropped the call before the update finished
+/// (seen on the owner's laptop, 2026-12-15).
+const RPC_CALL_FAILED: &str = "0x800706be";
+
+fn update_error(raw: &str) -> String {
+    if raw.to_ascii_lowercase().contains(RPC_CALL_FAILED) {
+        "Defender stopped answering before the update finished (Windows error 0x800706BE). \
+         Windows Update keeps the definitions current too; to update now, open Windows \
+         Security, then Virus & threat protection updates."
+            .into()
+    } else {
+        raw.into()
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +248,13 @@ mod tests {
 
     fn text(s: &str) -> Value {
         Value::Text(s.into())
+    }
+
+    #[test]
+    fn a_dropped_update_call_reads_plainly() {
+        let e = update_error("IWbemServices::ExecMethod failed with code 0x800706be");
+        assert!(e.starts_with("Defender stopped answering") && e.contains("0x800706BE"));
+        assert_eq!(update_error("other"), "other");
     }
 
     #[test]

@@ -533,6 +533,48 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Passed to the elevated copy started by "Restart as administrator":
+/// `--after <pid>:<creation time>` of the copy it replaces.
+const AFTER_ARG: &str = "--after";
+
+/// Starts this app again with administrator rights (one UAC prompt), then
+/// closes this copy. Machine-wide changes need an elevated client
+/// (docs/09-safety.md, 5).
+#[tauri::command]
+async fn restart_elevated(app: tauri::AppHandle) -> Res<()> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (pid, created) = verity_sys::process::own_identity().map_err(|e| e.to_string())?;
+    let args = format!("{AFTER_ARG} {pid}:{created}");
+    tauri::async_runtime::spawn_blocking(move || verity_sys::elevate::launch_elevated(&exe, &args))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            // 0x800704C7 = ERROR_CANCELLED: the user said no to the admin prompt.
+            if e.code == 0x8007_04C7 {
+                "The admin prompt was declined, so Verity keeps running as it was.".to_string()
+            } else {
+                e.to_string()
+            }
+        })?;
+    app.exit(0);
+    Ok(())
+}
+
+/// In the copy started by [`restart_elevated`]: waits for the old copy to
+/// close, so it can take over the hotkey and the one-copy lock.
+fn wait_for_replaced_copy() {
+    let mut args = std::env::args().skip_while(|a| a != AFTER_ARG).skip(1);
+    let Some((pid, created)) = args.next().and_then(|v| {
+        let (p, c) = v.split_once(':')?;
+        Some((p.parse().ok()?, c.parse().ok()?))
+    }) else {
+        return;
+    };
+    // On a timeout this copy goes on; if the old one is still open, the
+    // one-copy lock hands over to it and this one exits.
+    let _ = verity_sys::process::wait_exit(pid, created, 15_000);
+}
+
 /// Brings the window back, building it again if it was closed.
 fn show(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -556,6 +598,7 @@ fn show(app: &tauri::AppHandle) {
 }
 
 fn main() {
+    wait_for_replaced_copy();
     // The hotkey lives as long as the app; dropping it unregisters.
     let hotkey =
         verity_sys::agent::Hotkey::register(verity_sys::agent::PANIC_VK, Box::new(panic_now));
@@ -601,6 +644,7 @@ fn main() {
             changes::changes_apply,
             changes::changes_revert,
             changes::changes_undo_all,
+            restart_elevated,
             session_status,
             session_enable,
             session_stop,

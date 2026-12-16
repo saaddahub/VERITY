@@ -19,6 +19,7 @@ import {
   verdictText,
 } from "../lab.ts";
 import { ServiceGate } from "./ServiceGate.tsx";
+import { AdminRestart } from "../ui.tsx";
 
 const msg = (e: unknown) => String(e).replace(/^Error: /, "");
 const open = (id?: number) => {
@@ -69,6 +70,7 @@ function LabHome({ data }: { data: Data }) {
           {error}
         </p>
       )}
+      <AdminRestart error={error} />
       <NewExperiment data={data} />
       <section className="chg" aria-labelledby="lab-list">
         <h2 id="lab-list" className="section-title">
@@ -313,6 +315,7 @@ function NewExperiment({ data }: { data: Data }) {
                 {error}
               </p>
             )}
+            <AdminRestart error={error} />
             <div>
               <button
                 className="btn primary"
@@ -396,6 +399,7 @@ function ExperimentView({ id, data }: { id: number; data: Data }) {
           {error}
         </p>
       )}
+      <AdminRestart error={error} />
 
       {(e.status === "created" || e.status === "running") && (
         <NextStep e={e} busy={busy} onStart={() => act(() => lab.start(id))} />

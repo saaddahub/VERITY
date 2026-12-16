@@ -1226,6 +1226,7 @@ export async function preview<T>(
     [
       "record",
       "service_setup",
+      "restart_elevated",
       "games_add",
       "games_remove",
       "games_answer",

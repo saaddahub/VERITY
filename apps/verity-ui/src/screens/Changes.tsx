@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, changes, type ActionInfo, type Game, type JournalRow, type Plan, type Profile, type StartupItem } from "../api.ts";
 import type { Data } from "../App.tsx";
 import { friendly, group, itemName, phaseLabel, when, type Group } from "../changes.ts";
-import { Icon } from "../ui.tsx";
+import { Icon, AdminRestart } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
 /** A change waiting for the user to accept going on without a restore point. */
@@ -144,6 +144,7 @@ export function Changes({ data }: { data: Data }) {
           {message.text}
         </p>
       )}
+      <AdminRestart error={message?.error ? message.text : null} />
 
       {profile && (
         <SessionActions

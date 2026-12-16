@@ -14,6 +14,7 @@ import {
 import type { Data } from "../App.tsx";
 import { bytes } from "../storage.ts";
 import { ServiceGate } from "./ServiceGate.tsx";
+import { AdminRestart } from "../ui.tsx";
 
 /** How often rates refresh while the screen is visible. */
 const LIVE_MS = 2000;
@@ -167,6 +168,7 @@ export function Network({ data }: { data: Data }) {
           {error}
         </p>
       )}
+      <AdminRestart error={error} />
 
       {ask && (
         <section className="banner" aria-labelledby="nla-q">
@@ -209,6 +211,7 @@ export function Network({ data }: { data: Data }) {
           {levelError}
         </p>
       )}
+      <AdminRestart error={levelError} />
 
       <section className="chg" aria-labelledby="apps">
         <h2 id="apps" className="section-title">
@@ -343,6 +346,7 @@ export function Network({ data }: { data: Data }) {
               {testError}
             </p>
           )}
+          <AdminRestart error={testError} />
           {idle && (
             <table className="net-results">
               <thead>

@@ -16,7 +16,8 @@ pub enum ClientError {
     ServiceNotRunning,
     #[error("pipe I/O failed: {0}")]
     Io(#[from] io::Error),
-    #[error("service returned error {}: {}", .0.code, .0.message)]
+    // The message alone: the service writes it for people; the code stays in the value.
+    #[error("{}", .0.message)]
     Rpc(RpcError),
     #[error("protocol error: {0}")]
     Protocol(String),

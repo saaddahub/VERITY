@@ -423,6 +423,7 @@ export const api = {
   serviceStatus: () => invoke<ServiceState>("service_status"),
   serviceSetup: (install: boolean) =>
     invoke<void>("service_setup", { install }),
+  restartElevated: () => invoke<void>("restart_elevated"),
   systemInfo: () => invoke<SystemInfo>("system_info"),
   gpuApps: () => invoke<GpuApp[]>("gpu_apps"),
   record: (pid: number, durationS: number | null) =>
