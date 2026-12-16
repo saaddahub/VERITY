@@ -73,6 +73,8 @@ export interface Summary {
     pacing_spread_ms: number;
     hitch_groups: HitchGroup[];
     hitch_rate_per_min: number;
+    /** Seconds the game showed nothing new (minimised or in the background), left out. */
+    paused_s?: number;
   };
   gpu_adapter: string | null;
   capture_gaps: { qpc: number; duration_ticks: number }[];

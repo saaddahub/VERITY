@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::Manager;
-use verity_core::metrics::{write_csv, Frame, CSV_HEADER};
+use verity_core::metrics::{write_csv, Frame, Thresholds, CSV_HEADER};
 use verity_core::telemetry::{parse_gpu_engine, CounterApi, ProcessApi};
 use verity_core::SystemInfo;
 use verity_ipc::{Client, ClientError, Role, PIPE_NAME};
@@ -169,15 +169,19 @@ async fn all_frames(id: i64, chunks: u32) -> Res<Vec<Frame>> {
     Ok(frames)
 }
 
-/// Frame times for the trace, as two parallel arrays (QPC ticks, milliseconds).
+/// A frame time worth drawing: finite and not a pause (the game minimised or
+/// in the background), which the numbers leave out too.
+fn drawn(ms: f32) -> Option<f32> {
+    (ms.is_finite() && ms <= Thresholds::default().pause_ms).then_some(ms)
+}
+
+/// Frame times for the trace, as two parallel arrays (QPC ticks, milliseconds);
+/// a null breaks the line.
 #[tauri::command]
 async fn session_trace(id: i64, chunks: u32) -> Res<Value> {
     let frames = all_frames(id, chunks).await?;
     let qpc: Vec<u64> = frames.iter().map(|f| f.qpc).collect();
-    let ms: Vec<Option<f32>> = frames
-        .iter()
-        .map(|f| f.frame_time_ms.is_finite().then_some(f.frame_time_ms))
-        .collect();
+    let ms: Vec<Option<f32>> = frames.iter().map(|f| drawn(f.frame_time_ms)).collect();
     Ok(json!({ "qpc": qpc, "ms": ms }))
 }
 
@@ -185,7 +189,10 @@ async fn session_trace(id: i64, chunks: u32) -> Res<Value> {
 #[tauri::command]
 async fn session_thumb(id: i64, chunks: u32) -> Res<Value> {
     let frames = all_frames(id, chunks).await?;
-    let ms: Vec<f32> = frames.iter().map(|f| f.frame_time_ms).collect();
+    let ms: Vec<f32> = frames
+        .iter()
+        .map(|f| drawn(f.frame_time_ms).unwrap_or(f32::NAN))
+        .collect();
     let (lo, hi) = thumb::columns(&ms, thumb::COLS);
     let opt = |v: Vec<f32>| -> Vec<Option<f32>> {
         v.into_iter().map(|x| x.is_finite().then_some(x)).collect()

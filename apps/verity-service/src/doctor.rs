@@ -280,6 +280,7 @@ mod tests {
                 pacing_spread_ms: 0.0,
                 hitch_groups: vec![],
                 hitch_rate_per_min: 0.0,
+                paused_s: 0.0,
             },
             gpu_adapter: Some("GPU".into()),
             capture_gaps: vec![],

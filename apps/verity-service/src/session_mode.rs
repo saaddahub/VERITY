@@ -1046,6 +1046,7 @@ fn store_session(
         freq,
         info.cpu.logical.len(),
         &Thresholds::default(),
+        &crate::story::background(&events),
     );
     if acc.standard {
         summary.capture_mode = acc.profile.capture_mode.clone();

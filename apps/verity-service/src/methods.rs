@@ -306,6 +306,11 @@ impl Service {
         startup_notice: Option<String>,
     ) -> (Self, tokio::task::JoinHandle<()>) {
         let store = Arc::new(Mutex::new(store));
+        // Once per rules change; in the background so the pipe opens at once.
+        std::thread::spawn({
+            let store = store.clone();
+            move || crate::story::recount_all(&store)
+        });
         let capturing = Arc::new(tokio::sync::Mutex::new(()));
         let (session, task) = session_mode::start(
             store.clone(),
@@ -394,6 +399,7 @@ impl Service {
             freq,
             info.cpu.logical.len(),
             &Thresholds::default(),
+            &[],
         );
         let id = self
             .store()?

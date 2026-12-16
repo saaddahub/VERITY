@@ -82,6 +82,9 @@ pub struct Thresholds {
     pub group_gap_ms: f64,
     /// Ignored at the start of a capture.
     pub warmup_s: f64,
+    /// A frame longer than this is a pause, not a stutter: the game showed
+    /// nothing new, usually because it was minimised or in the background.
+    pub pause_ms: f32,
 }
 
 impl Default for Thresholds {
@@ -93,6 +96,7 @@ impl Default for Thresholds {
             median_min_frames: 20,
             group_gap_ms: 500.0,
             warmup_s: 5.0,
+            pause_ms: 5000.0,
         }
     }
 }
@@ -126,6 +130,9 @@ pub struct FrameStats {
     pub pacing_spread_ms: f64,
     pub hitch_groups: Vec<HitchGroup>,
     pub hitch_rate_per_min: f64,
+    /// Time in pauses (frames over `pause_ms`), left out of every number above.
+    #[serde(default)]
+    pub paused_s: f64,
 }
 
 /// Drops frames inside the warm-up period after `capture_start_qpc`.
@@ -137,6 +144,33 @@ pub fn after_warmup<'a>(
 ) -> &'a [Frame] {
     let cutoff = capture_start_qpc + (t.warmup_s * qpc_freq as f64) as u64;
     &frames[frames.partition_point(|f| f.qpc < cutoff)..]
+}
+
+/// The frames that count: after the warm-up and outside `excluded`, the
+/// capture gaps and the periods the game was not in front, as `[start, end)`
+/// QPC intervals (docs/03-telemetry.md). A frame is dropped when any part of
+/// it falls inside one, so the frame that spans a gap goes too.
+pub fn counted_frames(
+    frames: &[Frame],
+    capture_start_qpc: u64,
+    qpc_freq: u64,
+    excluded: &[(u64, u64)],
+    t: &Thresholds,
+) -> Vec<Frame> {
+    let ticks = |ms: f32| (ms.max(0.0) as f64 / 1000.0 * qpc_freq as f64) as u64;
+    after_warmup(frames, capture_start_qpc, qpc_freq, t)
+        .iter()
+        .filter(|f| {
+            let end = f.qpc
+                + if f.frame_time_ms.is_finite() {
+                    ticks(f.frame_time_ms)
+                } else {
+                    0
+                };
+            !excluded.iter().any(|&(s, e)| f.qpc < e && end > s)
+        })
+        .copied()
+        .collect()
 }
 
 /// Nearest-rank percentile of an ascending slice; `p` in 0..=100.
@@ -156,7 +190,7 @@ pub fn detect_hitches(frames: &[Frame], t: &Thresholds) -> Vec<Hitch> {
     let mut out = Vec::new();
     for f in frames {
         let ft = f.frame_time_ms;
-        if !ft.is_finite() {
+        if !ft.is_finite() || ft > t.pause_ms {
             continue;
         }
         if sorted.len() >= t.median_min_frames.max(1) {
@@ -204,12 +238,19 @@ pub fn group_hitches(hitches: &[Hitch], qpc_freq: u64, t: &Thresholds) -> Vec<Hi
 }
 
 /// All frame metrics for a slice of frames (warm-up already removed).
+/// Pauses are left out and reported as `paused_s`.
 pub fn summarize(frames: &[Frame], qpc_freq: u64, t: &Thresholds) -> FrameStats {
-    let mut times: Vec<f32> = frames
+    let finite = frames
         .iter()
         .map(|f| f.frame_time_ms)
-        .filter(|x| x.is_finite())
-        .collect();
+        .filter(|x| x.is_finite());
+    let paused_s = finite
+        .clone()
+        .filter(|&x| x > t.pause_ms)
+        .map(f64::from)
+        .sum::<f64>()
+        / 1000.0;
+    let mut times: Vec<f32> = finite.filter(|&x| x <= t.pause_ms).collect();
     let frame_count = times.len() as u64;
     let duration_s = times.iter().map(|&x| x as f64).sum::<f64>() / 1000.0;
     times.sort_by(f32::total_cmp);
@@ -237,6 +278,7 @@ pub fn summarize(frames: &[Frame], qpc_freq: u64, t: &Thresholds) -> FrameStats 
             0.0
         },
         hitch_groups,
+        paused_s,
     }
 }
 
@@ -360,6 +402,47 @@ mod tests {
         }
         let s = summarize(&frames, FREQ, &t);
         assert!((s.low_1pct_fps - 100.0).abs() < 0.01, "{}", s.low_1pct_fps);
+    }
+
+    #[test]
+    fn a_pause_is_not_a_stutter() {
+        // 10 s at 60 FPS, a 209 s "frame" (game minimised), 10 s more.
+        let t = Thresholds::default();
+        let mut v = vec![1000.0 / 60.0; 600];
+        v.push(209_183.0);
+        v.extend(vec![1000.0 / 60.0; 600]);
+        let frames = run(&v);
+        assert!(detect_hitches(&frames, &t).is_empty());
+        let s = summarize(&frames, FREQ, &t);
+        assert_eq!(s.frame_count, 1200);
+        assert!((s.avg_fps - 60.0).abs() < 0.01, "{}", s.avg_fps);
+        assert!((s.low_01pct_fps - 60.0).abs() < 0.01);
+        assert!((s.paused_s - 209.183).abs() < 1e-3, "{}", s.paused_s);
+        assert!(s.hitch_groups.is_empty());
+        // Near miss: a 4.9 s freeze in front of the player is still a stutter.
+        let mut v = vec![1000.0 / 60.0; 600];
+        v[300] = 4900.0;
+        let s = summarize(&run(&v), FREQ, &t);
+        assert_eq!((s.hitch_groups.len(), s.paused_s), (1, 0.0));
+    }
+
+    #[test]
+    fn excluded_time_is_dropped_with_the_frames_that_touch_it() {
+        let t = Thresholds {
+            warmup_s: 0.0,
+            ..Thresholds::default()
+        };
+        let frames = run(&vec![100.0; 100]); // one frame per second of ticks / 10
+                                             // Game in the background from 1.95 s to 3.05 s: frames starting at
+                                             // 2.0..3.0 s are inside, and the one from 1.9 s ends inside it.
+        let start = 19 * FREQ / 10 + FREQ / 20;
+        let kept = counted_frames(&frames, 0, FREQ, &[(start, 3 * FREQ + FREQ / 20)], &t);
+        assert_eq!(kept.len(), 100 - 12);
+        assert!(kept
+            .iter()
+            .all(|f| f.qpc < 19 * FREQ / 10 || f.qpc > 3 * FREQ));
+        // Nothing excluded: only the warm-up applies.
+        assert_eq!(counted_frames(&frames, 0, FREQ, &[], &t).len(), 100);
     }
 
     #[test]
