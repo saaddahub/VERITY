@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checks, verdict } from "./checks.ts";
+import { checks, sessionName, verdict } from "./checks.ts";
 import type { SessionRow, SystemInfo } from "./api.ts";
 
 const session = (over: Partial<SessionRow["summary"]> = {}, groups = 0): SessionRow => ({
@@ -61,4 +61,13 @@ test("checks pass a healthy setup and never fire without data", () => {
   assert.deepEqual(marks, ["ok", "ok", "ok", "ok"]);
   assert.deepEqual(checks(null, null), []);
   assert.equal(checks(session({ gpu_adapter: null }), healthy)[0].mark, "none");
+});
+
+test("a session takes its library game's name", () => {
+  const games = [{ name: "VALORANT", exe_path: "C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe" }];
+  assert.equal(sessionName("VALORANT-Win64-Shipping.exe", games), "VALORANT");
+  assert.equal(sessionName("valorant-win64-shipping.EXE", games), "VALORANT");
+  // Not in the library (or no library yet): the exe without ".exe".
+  assert.equal(sessionName("framegen.exe", games), "framegen");
+  assert.equal(sessionName("framegen.exe", null), "framegen");
 });

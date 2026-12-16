@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Data, Page } from "../App.tsx";
-import { appName, checks, verdict } from "../checks.ts";
+import { checks, sessionName, verdict } from "../checks.ts";
 import { CheckList, FrameThumb, GameArt, gameFor, hasArt, initials, when } from "../ui.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 import { Trace } from "./Trace.tsx";
@@ -67,9 +67,9 @@ function HeroTrace({ s }: { s: SessionRow }) {
 
 /** One recording as an art tile: game art, length and FPS badges, the result underneath. */
 export function SessionTile({ s, data, open, current }: { s: SessionRow; data: Data; open: () => void; current?: boolean }) {
-  const name = appName(s.summary.exe);
+  const name = sessionName(s.summary.exe, data.games);
   const st = s.summary.stats;
-  const v = verdict(s);
+  const v = verdict(s, data.games);
   return (
     <button className="tile" onClick={open} aria-current={current ? "true" : undefined} aria-label={`${name}, ${when(s.started_utc)}`}>
       <div className="thumb">
@@ -145,8 +145,8 @@ export function Checkup({ data, go }: { data: Data; go: (p: Page) => void }) {
 
   const last = data.sessions[0] ?? null;
   const rows = checks(last, data.info);
-  const lastName = last ? appName(last.summary.exe) : "";
-  const v = last ? verdict(last) : null;
+  const lastName = last ? sessionName(last.summary.exe, data.games) : "";
+  const v = last ? verdict(last, data.games) : null;
   const [before, after] = v ? v.headline.split(/ but /) : [];
   const games = data.games ?? [];
 

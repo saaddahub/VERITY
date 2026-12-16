@@ -11,7 +11,7 @@ import {
 import type { Data } from "../App.tsx";
 import { ServiceGate } from "./ServiceGate.tsx";
 
-type Where = "game" | "excl" | "app";
+type Where = "game" | "excl" | "app" | "update";
 const msg = (e: unknown) => String(e).replace(/^Error: /, "");
 /** Same check the service makes, so the user hears it before saving. */
 const validExe = (s: string) =>
@@ -347,6 +347,7 @@ export function Settings({ data }: { data: Data }) {
                 asks GitHub for a newer signed release. Nothing about this PC is
                 sent.
               </div>
+              {status("update")}
             </div>
             <div className="chg-act">
               <Switch
@@ -362,7 +363,7 @@ export function Settings({ data }: { data: Data }) {
                 <button
                   className="btn"
                   disabled={busy}
-                  onClick={() => run("app", () => updates.install())}
+                  onClick={() => run("update", () => updates.install())}
                 >
                   Install {update.version}
                 </button>
@@ -371,7 +372,7 @@ export function Settings({ data }: { data: Data }) {
                   className="btn"
                   disabled={busy}
                   onClick={() =>
-                    run("app", async () => {
+                    run("update", async () => {
                       const u = await updates.check();
                       setUpdate(u);
                       return u

@@ -1212,8 +1212,12 @@ impl Handler for Service {
             "firstrun.get" => {
                 let store = self.store()?;
                 let get = |k| store.setting(k).map_err(store_error);
+                // Someone with recordings has used Verity already: a data
+                // folder from before the first-run flow has no flag.
+                let done = get(SETTING_FIRST_RUN)?.as_deref() == Some("1")
+                    || !store.list().map_err(store_error)?.is_empty();
                 Ok(json!({
-                    "done": get(SETTING_FIRST_RUN)?.as_deref() == Some("1"),
+                    "done": done,
                     "consent": get(SETTING_CONSENT)?,
                 }))
             }
