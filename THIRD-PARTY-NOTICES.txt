@@ -232,6 +232,7 @@ tauri-macros 2.8.0 - Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 tauri-plugin 2.8.0 - Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 tauri-plugin-dialog 2.9.0 - Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 tauri-plugin-fs 2.8.0 - Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
+tauri-plugin-single-instance 2.5.5 - Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 tauri-plugin-updater 2.14.1 - Apache-2.0 OR MIT - https://github.com/tauri-apps/plugins-workspace
 tauri-runtime 2.13.0 - Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
 tauri-runtime-wry 2.13.0 - Apache-2.0 OR MIT - https://github.com/tauri-apps/tauri
